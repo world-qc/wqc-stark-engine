@@ -2,6 +2,7 @@
 name = "wqc-sv-stark"
 version = "0.1.0"
 edition = "2021"
+publish = false
 description = "State-vector STARK leaf (v2) on Goldilocks with recursive aggregation via Plonky3-recursion"
 
 [dependencies]

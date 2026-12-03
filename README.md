@@ -8,6 +8,8 @@ Cryptographic proof engine for the WQC decentralized quantum compute mesh. Provi
 
 See the [STARK proof specification](https://github.com/world-qc/wqc-docs/blob/main/spec/zk-STARK.md) for the full protocol definition (transcript format, AIR constraints, distribution binding, proof aggregation).
 
+These crates are not released on their own, and their crate versions are not maintained. Other repositories build them from `main`: the [`wqc-miner`](https://github.com/world-qc/wqc-miner) release (whose notes name the `wqc-stark-engine` commit each build used), the orchestrator's verifier, and the composer.
+
 ## Architecture
 
 ```text
