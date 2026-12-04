@@ -307,6 +307,10 @@ mod integration_tests {
             let proof = encode_proof_v1(&ctx, &trace, sum, boundary);
             assert!(!verify_stark_proof_core(&ctx, &proof), "{bad} verified");
             assert!(air_digest_from_trace(&trace).is_none(), "{bad} digested");
+            assert!(
+                generate_stark_proof(&ctx, &trace).is_empty(),
+                "{bad} proved"
+            );
         }
     }
 

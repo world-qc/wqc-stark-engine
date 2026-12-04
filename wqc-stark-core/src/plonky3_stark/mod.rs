@@ -96,7 +96,7 @@ pub fn generate_plonky3_proof(
     }
 
     let matrix = trace_to_air_matrix(execution_trace).ok_or_else(|| {
-        "invalid execution trace shape (must be non-empty multiple of TRACE_WIDTH)".to_string()
+        "invalid execution trace (must be a non-empty multiple of TRACE_WIDTH, all values finite)".to_string()
     })?;
 
     if evaluate_air_sum(&matrix) != Mersenne31::ZERO {
