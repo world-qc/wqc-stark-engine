@@ -289,6 +289,31 @@ mod integration_tests {
         assert!(!verify_stark_proof_core(&ctx, &proof));
     }
 
+    // A non-finite value is no trace value. It used to be read as 0, so a
+    // trace with NaN or ±Inf in place of a 0 verified like the honest one.
+    #[test]
+    fn non_finite_trace_values_rejected() {
+        let ctx = context();
+        let honest = crate::trace_spec::golden_h_q0_trace();
+        let (sum, boundary) = air_digest_from_trace(&honest).unwrap();
+        let zero = honest
+            .iter()
+            .enumerate()
+            .position(|(i, v)| (3..=8).contains(&(i % 11)) && *v == 0.0)
+            .expect("a zero amplitude in the golden trace");
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut trace = honest.clone();
+            trace[zero] = bad;
+            let proof = encode_proof_v1(&ctx, &trace, sum, boundary);
+            assert!(!verify_stark_proof_core(&ctx, &proof), "{bad} verified");
+            assert!(air_digest_from_trace(&trace).is_none(), "{bad} digested");
+            assert!(
+                generate_stark_proof(&ctx, &trace).is_empty(),
+                "{bad} proved"
+            );
+        }
+    }
+
     #[test]
     fn honest_h_trace_roundtrip() {
         let ctx = context();

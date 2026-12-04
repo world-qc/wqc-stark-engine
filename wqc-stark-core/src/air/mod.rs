@@ -72,8 +72,14 @@ pub fn selectors_for_gate(gate_raw: u32) -> [Mersenne31; SELECTOR_COUNT] {
 }
 
 /// Expands a flat `f64` execution trace into an AIR matrix.
+///
+/// A trace with a NaN or infinite value has no matrix: such a value would
+/// otherwise map to 0 and stand in for an honest 0.
 pub fn trace_to_air_matrix(execution_trace: &[f64]) -> Option<RowMajorMatrix<Mersenne31>> {
-    if execution_trace.is_empty() || !execution_trace.len().is_multiple_of(TRACE_WIDTH) {
+    if execution_trace.is_empty()
+        || !execution_trace.len().is_multiple_of(TRACE_WIDTH)
+        || execution_trace.iter().any(|v| !v.is_finite())
+    {
         return None;
     }
 
