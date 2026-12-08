@@ -2,6 +2,7 @@ pub mod aggregation;
 pub mod air;
 pub mod distribution;
 pub mod overlap;
+pub mod sampling_rng;
 pub mod shrink;
 pub mod trace_spec;
 pub mod trajectory;
@@ -39,6 +40,7 @@ pub use overlap::{
     verify_overlap_segment, OverlapSegment, OverlapSiteTensor, OVERLAP_ENV_LIMIT, OVERLAP_MAX_BOND,
     OVERLAP_MAX_QUBITS, OVERLAP_V1_MARKER,
 };
+pub use sampling_rng::SamplingRng;
 pub use trace_spec::{
     AIR_WIDTH, FIXED_POINT_SCALE, GATE_CCNOT, GATE_CNOT, GATE_CZ, GATE_H, GATE_RX, GATE_RY,
     GATE_RZ, GATE_S, GATE_T, GATE_X, GATE_Y, GATE_Z, SELECTOR_COUNT, TRACE_WIDTH,

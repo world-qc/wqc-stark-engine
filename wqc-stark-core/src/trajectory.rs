@@ -659,14 +659,13 @@ mod tests {
     use super::*;
 
     fn demo_segment() -> TrajectorySegment {
-        use rand::rngs::StdRng;
-        use rand::{Rng, SeedableRng};
+        use crate::sampling_rng::SamplingRng;
 
         let make_shot = |shot_index: u64, shot_seed: u64, p0_1: f64, p1_1: f64| {
-            let mut rng = StdRng::seed_from_u64(shot_seed);
-            let u0: f64 = rng.gen();
+            let mut rng = SamplingRng::new(shot_seed);
+            let u0 = rng.uniform();
             let o0 = if u0 < 0.5 { 0u8 } else { 1 };
-            let u1: f64 = rng.gen();
+            let u1 = rng.uniform();
             let denom = (p0_1 + p1_1).max(1e-30_f64);
             let o1 = if u1 < p0_1 / denom { 0u8 } else { 1 };
             TrajectoryShotTrace {

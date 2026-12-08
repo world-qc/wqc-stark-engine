@@ -448,8 +448,7 @@ pub fn sample_counts_from_probabilities(
     shots: u64,
     seed: u64,
 ) -> std::collections::BTreeMap<String, u64> {
-    use rand::rngs::StdRng;
-    use rand::{Rng, SeedableRng};
+    use crate::sampling_rng::SamplingRng;
     use std::collections::BTreeMap;
 
     let mut counts: BTreeMap<String, u64> = BTreeMap::new();
@@ -465,9 +464,9 @@ pub fn sample_counts_from_probabilities(
         cumulative.push((label.clone(), acc));
     }
 
-    let mut rng = StdRng::seed_from_u64(seed);
+    let mut rng = SamplingRng::new(seed);
     for _ in 0..shots {
-        let r: f64 = rng.gen();
+        let r = rng.uniform();
         let label = cumulative
             .iter()
             .find(|(_, c)| r <= *c)
@@ -534,6 +533,21 @@ pub fn verify_distribution_binding(
 mod tests {
     use super::*;
 
+    /// The counts are replayed with the sampling PRNG (zk-STARK.md, "Sampling
+    /// PRNG"): shot k takes the first outcome whose cumulative weight is at
+    /// least the k-th uniform draw.
+    #[test]
+    fn sampling_replays_the_sampling_prng() {
+        let probs = [("0".to_string(), 0.25), ("1".to_string(), 0.75)];
+        let mut rng = crate::sampling_rng::SamplingRng::new(0x5eed);
+        let mut want = std::collections::BTreeMap::new();
+        for _ in 0..512 {
+            let label = if rng.uniform() <= 0.25 { "0" } else { "1" };
+            *want.entry(label.to_string()).or_insert(0u64) += 1;
+        }
+        assert_eq!(sample_counts_from_probabilities(&probs, 512, 0x5eed), want);
+    }
+
     fn bell_segment() -> DistributionSegment {
         DistributionSegment {
             sample_seed: 42,
@@ -580,8 +594,8 @@ mod tests {
     fn sample_counts_match_core_golden_h_seed99() {
         let probs = vec![("0".into(), 0.5), ("1".into(), 0.5)];
         let counts = sample_counts_from_probabilities(&probs, 256, 99);
-        assert_eq!(counts.get("0").copied(), Some(118));
-        assert_eq!(counts.get("1").copied(), Some(138));
+        assert_eq!(counts.get("0").copied(), Some(122));
+        assert_eq!(counts.get("1").copied(), Some(134));
     }
 
     #[test]

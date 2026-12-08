@@ -1,12 +1,11 @@
 //! C2c extension: per-shot MEASURE Bernoulli sampling constraints.
 //!
-//! Host algebraic path replays `StdRng::seed_from_u64(shot_seed)` exactly as
-//! `wqc-core` mid-circuit noiseless MEASURE (`rng.gen::<f64>() < p0/(p0+p1)`).
+//! Host algebraic path replays `SamplingRng::new(shot_seed)` exactly as
+//! `wqc-core` mid-circuit noiseless MEASURE (`rng.uniform() < p0/(p0+p1)`).
 //! Plonky3 `ShotSamplingAir` then zk-proves the fixed-point Bernoulli relation
 //! for the same reconstructed `u` values (seed→u remains host-bound).
 
-use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use crate::sampling_rng::SamplingRng;
 
 use crate::trajectory::{TrajectoryMeasureEvent, TrajectorySegment};
 
@@ -40,13 +39,13 @@ pub fn bernoulli_outcome(p0: f64, p1: f64, sample_u: f64) -> u8 {
     }
 }
 
-/// Replays `StdRng` per shot and collects every MEASURE sample (noiseless semantics).
+/// Replays the sampling PRNG per shot and collects every MEASURE sample (noiseless semantics).
 pub fn collect_shot_sampling_events(segment: &TrajectorySegment) -> Option<Vec<ShotSamplingEvent>> {
     let mut events = Vec::new();
     for shot in &segment.traces {
-        let mut rng = StdRng::seed_from_u64(shot.shot_seed);
+        let mut rng = SamplingRng::new(shot.shot_seed);
         for (measure_index, m) in shot.measures.iter().enumerate() {
-            let sample_u: f64 = rng.gen();
+            let sample_u = rng.uniform();
             events.push(ShotSamplingEvent {
                 shot_index: shot.shot_index,
                 measure_index: measure_index as u32,
@@ -64,12 +63,12 @@ fn measure_matches_sample(m: &TrajectoryMeasureEvent, sample_u: f64) -> bool {
     m.outcome == bernoulli_outcome(m.p0, m.p1, sample_u)
 }
 
-/// Algebraic verify: each claimed MEASURE outcome follows `StdRng(shot_seed)`.
+/// Algebraic verify: each claimed MEASURE outcome follows `SamplingRng::new(shot_seed)`.
 pub fn evaluate_trajectory_shot_sampling_constraints(segment: &TrajectorySegment) -> bool {
     for shot in &segment.traces {
-        let mut rng = StdRng::seed_from_u64(shot.shot_seed);
+        let mut rng = SamplingRng::new(shot.shot_seed);
         for m in &shot.measures {
-            let sample_u: f64 = rng.gen();
+            let sample_u = rng.uniform();
             if !measure_matches_sample(m, sample_u) {
                 return false;
             }
@@ -181,9 +180,38 @@ mod tests {
     use super::*;
     use crate::trajectory::{TrajectoryMeasureEvent, TrajectoryShotTrace};
 
+    /// Each MEASURE of a shot takes the next uniform draw of the sampling PRNG
+    /// under the shot's seed (zk-STARK.md, "Sampling PRNG").
+    #[test]
+    fn shots_replay_the_sampling_prng() {
+        let seed = 0x5eed;
+        let mut rng = crate::sampling_rng::SamplingRng::new(seed);
+        let (p0, p1) = (0.5, 0.5);
+        let measures: Vec<TrajectoryMeasureEvent> = (0..64)
+            .map(|i| TrajectoryMeasureEvent {
+                gate_index: i,
+                qubit: 0,
+                cbit: 0,
+                p0,
+                p1,
+                outcome: bernoulli_outcome(p0, p1, rng.uniform()),
+                pre_measure_statevector_digest: String::new(),
+            })
+            .collect();
+        let mut seg = demo_segment(0);
+        seg.traces[0].shot_seed = seed;
+        seg.traces[0].measures = measures;
+        assert!(evaluate_trajectory_shot_sampling_constraints(&seg));
+        let events = collect_shot_sampling_events(&seg).unwrap();
+        let mut rng = crate::sampling_rng::SamplingRng::new(seed);
+        for e in events {
+            assert_eq!(e.sample_u, rng.uniform());
+        }
+    }
+
     fn demo_segment(outcome0: u8) -> TrajectorySegment {
-        let mut rng = StdRng::seed_from_u64(7);
-        let u: f64 = rng.gen();
+        let mut rng = SamplingRng::new(7);
+        let u = rng.uniform();
         let p0 = 0.5;
         let p1 = 0.5;
         let expected = bernoulli_outcome(p0, p1, u);
@@ -207,8 +235,8 @@ mod tests {
                     p0,
                     p1,
                     outcome: {
-                        let mut rng = StdRng::seed_from_u64(7);
-                        let u: f64 = rng.gen();
+                        let mut rng = SamplingRng::new(7);
+                        let u = rng.uniform();
                         bernoulli_outcome(p0, p1, u)
                     },
                     pre_measure_statevector_digest: String::new(),
@@ -236,8 +264,8 @@ mod tests {
     fn fixed_point_witnesses_agree_with_outcome() {
         let segment = demo_segment(0);
         let m = &segment.traces[0].measures[0];
-        let mut rng = StdRng::seed_from_u64(7);
-        let u: f64 = rng.gen();
+        let mut rng = SamplingRng::new(7);
+        let u = rng.uniform();
         let (p0_i, p1_i, u_i, gap) =
             fixed_point_bernoulli_witnesses(m.p0, m.p1, u, m.outcome).expect("witness");
         let lhs = u64::from(u_i) * u64::from(p0_i + p1_i);
