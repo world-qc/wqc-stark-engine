@@ -89,7 +89,8 @@ impl SamplingRng {
         (self.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
     }
 
-    /// An index below `n`: `(draw · n) >> 64`.
+    /// An index below `n`: `(draw · n) >> 64`, for `n ≥ 1`. Each index is off
+    /// uniform by at most `n / 2⁶⁴`.
     pub fn below(&mut self, n: u64) -> u64 {
         ((u128::from(self.next_u64()) * u128::from(n)) >> 64) as u64
     }
