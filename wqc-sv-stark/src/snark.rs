@@ -501,7 +501,7 @@ pub fn snark_inputs(top: &Wrapped) -> Result<(SnarkCircuit, SnarkWitness), Error
 }
 
 /// Round constants of the Poseidon2 permutation the recursion uses (Plonky3-recursion's
-/// `fixed_goldilocks_poseidon2_8`: drawn from Xoshiro256++ seeded with 1, in this order).
+/// `fixed_goldilocks_poseidon2_8`, from the table in `poseidon2_constants`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Poseidon2Constants {
     pub initial: Vec<[u64; WIDTH]>,
@@ -511,27 +511,11 @@ pub struct Poseidon2Constants {
 }
 
 pub fn poseidon2_constants() -> Poseidon2Constants {
-    use rand::distr::StandardUniform;
-    use rand::{RngExt, SeedableRng};
-    let mut rng = rand::rngs::Xoshiro256PlusPlus::seed_from_u64(1);
-    let mut rounds = |n: usize| -> Vec<[u64; WIDTH]> {
-        (&mut rng)
-            .sample_iter::<[F; WIDTH], _>(StandardUniform)
-            .take(n)
-            .map(|r| r.map(|v| v.as_canonical_u64()))
-            .collect()
-    };
-    let initial = rounds(4);
-    let terminal = rounds(4);
-    let internal = (&mut rng)
-        .sample_iter::<F, _>(StandardUniform)
-        .take(22)
-        .map(|v| v.as_canonical_u64())
-        .collect();
+    use crate::poseidon2_constants::{RECURSION_INITIAL, RECURSION_INTERNAL, RECURSION_TERMINAL};
     Poseidon2Constants {
-        initial,
-        internal,
-        terminal,
+        initial: RECURSION_INITIAL.to_vec(),
+        internal: RECURSION_INTERNAL.to_vec(),
+        terminal: RECURSION_TERMINAL.to_vec(),
         diag: p3_goldilocks::MATRIX_DIAG_8_GOLDILOCKS.map(|v| v.as_canonical_u64()),
     }
 }
@@ -585,5 +569,41 @@ pub fn poseidon2_reference(c: &Poseidon2Constants, state: &mut [F; WIDTH]) {
     }
     for rc in &c.terminal {
         full(state, rc);
+    }
+}
+
+#[cfg(test)]
+mod constants_tests {
+    use super::*;
+
+    /// Where the recursion table came from: Plonky3-recursion draws
+    /// `fixed_goldilocks_poseidon2_8` from `Xoshiro256PlusPlus::seed_from_u64(1)`, initial,
+    /// terminal, then internal rounds, under rand 0.10.3. If a newer rand fails this, keep
+    /// the table and drop this test; the comparison with Plonky3-recursion's permutation
+    /// in `tests.rs` is what pins it.
+    #[test]
+    fn recursion_table_is_rand_0_10_3_xoshiro_1() {
+        use rand::distr::StandardUniform;
+        use rand::{RngExt, SeedableRng};
+        let mut rng = rand::rngs::Xoshiro256PlusPlus::seed_from_u64(1);
+        let mut rounds = |n: usize| -> Vec<[u64; WIDTH]> {
+            (&mut rng)
+                .sample_iter::<[F; WIDTH], _>(StandardUniform)
+                .take(n)
+                .map(|r| r.map(|v| v.as_canonical_u64()))
+                .collect()
+        };
+        let initial = rounds(4);
+        let terminal = rounds(4);
+        let internal: Vec<u64> = (&mut rng)
+            .sample_iter::<F, _>(StandardUniform)
+            .take(22)
+            .map(|v| v.as_canonical_u64())
+            .collect();
+        let c = poseidon2_constants();
+        assert_eq!(
+            (c.initial, c.terminal, c.internal),
+            (initial, terminal, internal)
+        );
     }
 }

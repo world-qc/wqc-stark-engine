@@ -15,6 +15,7 @@ pub mod exec;
 pub mod leaf;
 mod npo;
 pub mod outputs;
+pub mod poseidon2_constants;
 pub mod recursion;
 pub mod root;
 pub mod root_input;

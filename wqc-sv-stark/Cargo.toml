@@ -28,9 +28,6 @@ p3-util = "=0.9.0-rc.2"
 # Rotation matrices are quantized with this pure-Rust libm, not the platform's, so every
 # party derives the same circuit; pin it exactly.
 libm = "=0.2.16"
-# The digest's Poseidon2 constants come from a seeded SmallRng; pin rand exactly (see the
-# digest known-answer test).
-rand = { version = "=0.10.3", default-features = false }
 # The leaf context is SHA3-256 of the dispatch fields (see `leaf::Dispatch::context`); pinned
 # like the other dependencies that fix a value every party must derive.
 sha3 = "=0.10.9"
@@ -43,3 +40,8 @@ serde = { version = "1.0", features = ["derive"] }
 # prover and the verifier quantize the same matrices (feature unification turns it on for
 # every serde_json user in the build).
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+# Tests only: they check that the Poseidon2 tables (`poseidon2_constants`) are what this rand
+# drew from the seeds they came from. The build reads the tables, not rand.
+rand = { version = "=0.10.3", default-features = false }
