@@ -391,8 +391,7 @@ mod tests {
     use crate::trajectory::{TrajectoryMeasureEvent, TrajectoryShotTrace};
 
     fn sample_segment() -> TrajectorySegment {
-        use rand::rngs::StdRng;
-        use rand::{Rng, SeedableRng};
+        use crate::sampling_rng::SamplingRng;
 
         let inv_sqrt2 = 1.0f64 / 2.0f64.sqrt();
         let pre_first_raw = vec![(inv_sqrt2, 0.0), (0.0, 0.0), (inv_sqrt2, 0.0), (0.0, 0.0)];
@@ -422,11 +421,11 @@ mod tests {
             },
         ];
 
-        let mut rng = StdRng::seed_from_u64(7);
-        let u0: f64 = rng.gen();
+        let mut rng = SamplingRng::new(7);
+        let u0 = rng.uniform();
         let denom0 = (p0 + p1).max(1e-30_f64);
         let o0 = if u0 < p0 / denom0 { 0u8 } else { 1 };
-        let u1: f64 = rng.gen();
+        let u1 = rng.uniform();
         let denom1 = (p0b + p1b).max(1e-30_f64);
         let o1 = if u1 < p0b / denom1 { 0u8 } else { 1 };
 

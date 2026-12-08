@@ -291,9 +291,8 @@ fn read_u32_le(buf: &[u8], offset: usize) -> Option<(u32, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sampling_rng::SamplingRng;
     use crate::trajectory::{TrajectoryMeasureEvent, TrajectoryShotTrace};
-    use rand::rngs::StdRng;
-    use rand::{Rng, SeedableRng};
 
     fn if_demo_segment() -> TrajectorySegment {
         let inv_sqrt2 = 1.0f64 / 2.0f64.sqrt();
@@ -304,15 +303,15 @@ mod tests {
         let d1 = crate::distribution::calculate_terminal_statevector_digest(&pre_second_branch0);
         let d2 = crate::distribution::calculate_terminal_statevector_digest(&pre_second_branch1);
 
-        let mut rng = StdRng::seed_from_u64(7);
-        let u0: f64 = rng.gen();
+        let mut rng = SamplingRng::new(7);
+        let u0 = rng.uniform();
         let o0 = if u0 < 0.5 { 0u8 } else { 1 };
         let (p0_1, p1_1, digest_1): (f64, f64, String) = if o0 == 0 {
             (1.0, 0.0, d1.clone())
         } else {
             (0.0, 1.0, d2.clone())
         };
-        let u1: f64 = rng.gen();
+        let u1 = rng.uniform();
         let denom = (p0_1 + p1_1).max(1e-30);
         let o1 = if u1 < p0_1 / denom { 0u8 } else { 1 };
 
@@ -403,8 +402,8 @@ mod tests {
             pre_measure_statevector: sv,
             pre_measure_statevector_digest: digest.clone(),
         };
-        let mut rng = StdRng::seed_from_u64(11);
-        let u: f64 = rng.gen();
+        let mut rng = SamplingRng::new(11);
+        let u = rng.uniform();
         let o = if u < 0.5 { 0u8 } else { 1 };
         let traces = vec![TrajectoryShotTrace {
             shot_index: 0,
