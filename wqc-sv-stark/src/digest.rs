@@ -110,10 +110,31 @@ mod tests {
 
     /// Where the table came from: `SmallRng::seed_from_u64(7)` under rand 0.10.3. If a
     /// newer rand fails this, keep the table and drop this test; the known answer above
-    /// is what pins the permutation.
+    /// is what pins the permutation. `SmallRng` is a different generator on 32-bit
+    /// targets, so the table is the 64-bit draw and this test runs only there.
     #[test]
+    #[cfg(target_pointer_width = "64")]
     fn leaf_table_is_rand_0_10_3_small_rng_7() {
-        use rand::SeedableRng;
+        use crate::poseidon2_constants::{LEAF_BEGINNING_FULL, LEAF_ENDING_FULL, LEAF_PARTIAL};
+        use rand::distr::StandardUniform;
+        use rand::{RngExt, SeedableRng};
+        // The table itself, drawn in `RoundConstants::from_rng`'s order.
+        fn full(rng: &mut rand::rngs::SmallRng) -> [[u64; PW]; HALF] {
+            core::array::from_fn(|_| {
+                rng.sample::<[F; PW], _>(StandardUniform)
+                    .map(|v| v.as_canonical_u64())
+            })
+        }
+        let mut rng = rand::rngs::SmallRng::seed_from_u64(7);
+        let beginning = full(&mut rng);
+        let partial: [u64; PARTIAL] =
+            core::array::from_fn(|_| rng.sample::<F, _>(StandardUniform).as_canonical_u64());
+        let ending = full(&mut rng);
+        assert_eq!(
+            (beginning, partial, ending),
+            (LEAF_BEGINNING_FULL, LEAF_PARTIAL, LEAF_ENDING_FULL)
+        );
+        // And the permutation built from it, against one built by `from_rng`.
         let drawn: RoundConstants<F, PW, HALF, PARTIAL> =
             RoundConstants::from_rng(&mut rand::rngs::SmallRng::seed_from_u64(7));
         for seed in 0..4u64 {
