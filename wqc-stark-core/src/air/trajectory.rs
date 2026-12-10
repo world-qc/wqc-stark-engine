@@ -97,16 +97,23 @@ fn within_marginal_epsilon(claimed: f64, actual: f64) -> bool {
     claimed.is_finite() && actual.is_finite() && (claimed - actual).abs() <= TRAJ_MARGINAL_EPSILON
 }
 
+/// The witness's reference marginals are those of its statevector on the 1e-4
+/// grid, which the marginal AIR proves (`f64_to_m31` rounds to that grid). A
+/// witness may carry the statevector as sampled, off the grid; one on the grid
+/// quantizes to itself.
 fn witness_matches_claimed_probs(witness: &TrajectoryMarginalWitness, qubit_count: usize) -> bool {
-    let Some((p0, p1)) = z_marginal_from_statevector(
-        &witness.pre_measure_statevector,
-        witness.qubit as usize,
-        qubit_count,
-    ) else {
+    let grid =
+        crate::distribution::canonicalize_terminal_statevector(&witness.pre_measure_statevector);
+    let Some((p0, p1)) = z_marginal_from_statevector(&grid, witness.qubit as usize, qubit_count)
+    else {
         return false;
     };
     within_marginal_epsilon(witness.reference_p0, p0)
         && within_marginal_epsilon(witness.reference_p1, p1)
+}
+
+fn shot_matches(m_p0: f64, m_p1: f64, p0: f64, p1: f64) -> bool {
+    within_marginal_epsilon(m_p0, p0) && within_marginal_epsilon(m_p1, p1)
 }
 
 /// Why a marginal witness fails, without printing. `None` when the constraints hold.
@@ -131,34 +138,53 @@ pub fn marginal_constraint_error(segment: &TrajectorySegment) -> Option<&'static
         }
     }
 
+    // Marginals of each witness's statevector as carried: a shot draws its
+    // MEASURE from the statevector it reached (zk-STARK.md §7.1), and a
+    // witness carries that statevector. An older core carried it on the 1e-4
+    // grid and drew from that, which these marginals also are. Computed once,
+    // for the witnesses a shot links to.
+    let mut carried: Vec<Option<(f64, f64)>> = vec![None; segment.marginal_witnesses.len()];
+
     for shot in &segment.traces {
         for m in &shot.measures {
             if m.pre_measure_statevector_digest.is_empty() {
                 return Some("shot pre-measure digest missing");
             }
-            let witness = segment.marginal_witnesses.iter().find(|w| {
-                w.pre_measure_statevector_digest == m.pre_measure_statevector_digest
-                    && w.qubit == m.qubit
-            });
-            let Some(witness) = witness else {
-                return Some("shot has no matching witness");
-            };
-            if !within_marginal_epsilon(m.p0, witness.reference_p0)
-                || !within_marginal_epsilon(m.p1, witness.reference_p1)
-            {
-                // Branch-dependent states share digest; recompute from witness statevector.
-                let Some((oracle_p0, oracle_p1)) = z_marginal_from_statevector(
-                    &witness.pre_measure_statevector,
-                    m.qubit as usize,
-                    qubit_count,
-                ) else {
-                    return Some("witness statevector shape invalid");
-                };
-                if !within_marginal_epsilon(m.p0, oracle_p0)
-                    || !within_marginal_epsilon(m.p1, oracle_p1)
+            // Statevectors that differ off the grid share a digest, so a shot
+            // may match any witness of its digest and qubit.
+            let mut linked = false;
+            let mut matched = false;
+            for (witness, cached) in segment.marginal_witnesses.iter().zip(carried.iter_mut()) {
+                if witness.pre_measure_statevector_digest != m.pre_measure_statevector_digest
+                    || witness.qubit != m.qubit
                 {
-                    return Some("shot probabilities do not match witness");
+                    continue;
                 }
+                linked = true;
+                let (p0, p1) = match *cached {
+                    Some(marginals) => marginals,
+                    None => {
+                        let Some(marginals) = z_marginal_from_statevector(
+                            &witness.pre_measure_statevector,
+                            witness.qubit as usize,
+                            qubit_count,
+                        ) else {
+                            return Some("witness statevector shape invalid");
+                        };
+                        *cached = Some(marginals);
+                        marginals
+                    }
+                };
+                if shot_matches(m.p0, m.p1, p0, p1) {
+                    matched = true;
+                    break;
+                }
+            }
+            if !linked {
+                return Some("shot has no matching witness");
+            }
+            if !matched {
+                return Some("shot probabilities do not match witness");
             }
         }
     }
@@ -235,7 +261,10 @@ mod tests {
     #[test]
     fn marginal_accepts_shot_inside_epsilon_of_oracle() {
         let (sv, p0, p1) = plus_state();
-        let segment = segment_from(sv, 1, p0 + 6e-6, p1 - 6e-6, p0 - 6e-6, p1 + 6e-6);
+        // The reference is the grid's marginal; the shot's, the statevector's.
+        let grid = crate::distribution::canonicalize_terminal_statevector(&sv);
+        let (g0, g1) = z_marginal_from_statevector(&grid, 0, 1).unwrap();
+        let segment = segment_from(sv, 1, g0 + 6e-6, g1 - 6e-6, p0 - 6e-6, p1 + 6e-6);
         assert_eq!(marginal_constraint_error(&segment), None);
     }
 
@@ -267,6 +296,63 @@ mod tests {
             marginal_constraint_error(&missing),
             Some("shot has no matching witness")
         );
+    }
+
+    /// 8 qubits: qubit 0 reads 0 with amplitude `a` and 1 with `b` on every
+    /// basis state. `a` lies off the 1e-4 grid, so the grid's p0 is 0.5 and
+    /// the statevector's is 128·a².
+    fn off_grid_state() -> Vec<(f64, f64)> {
+        let a = 0.06254f64;
+        let b = ((1.0 - 128.0 * a * a) / 128.0).sqrt();
+        (0..256)
+            .map(|basis| if basis & 1 == 0 { (a, 0.0) } else { (b, 0.0) })
+            .collect()
+    }
+
+    #[test]
+    fn shot_drawn_from_carried_statevector_off_the_grid_verifies() {
+        let sv = off_grid_state();
+        let (p0, p1) = z_marginal_from_statevector(&sv, 0, 8).unwrap();
+        let grid = crate::distribution::canonicalize_terminal_statevector(&sv);
+        let (g0, g1) = z_marginal_from_statevector(&grid, 0, 8).unwrap();
+        assert!((p0 - g0).abs() > 1e-4, "p0 {p0} grid {g0}");
+        // The witness carries the sampled statevector; its reference is the grid's.
+        let segment = segment_from(sv, 8, g0, g1, p0, p1);
+        assert_eq!(marginal_constraint_error(&segment), None);
+        // A proof from a core that drew from the grid's marginal still verifies.
+        let legacy = segment_from(grid.clone(), 8, g0, g1, g0, g1);
+        assert_eq!(marginal_constraint_error(&legacy), None);
+        // Not the marginal of the statevector the witness carries: refused.
+        let off = segment_from(grid, 8, g0, g1, p0, p1);
+        assert_eq!(
+            marginal_constraint_error(&off),
+            Some("shot probabilities do not match witness")
+        );
+        // Nor does the grid's reference stand in for a carried statevector
+        // off the grid: no honest core sends such a shot.
+        let by_reference = segment_from(off_grid_state(), 8, g0, g1, g0, g1);
+        assert_eq!(
+            marginal_constraint_error(&by_reference),
+            Some("shot probabilities do not match witness")
+        );
+    }
+
+    #[test]
+    fn shot_matches_any_witness_of_its_digest() {
+        let sv = off_grid_state();
+        let (p0, p1) = z_marginal_from_statevector(&sv, 0, 8).unwrap();
+        let grid = crate::distribution::canonicalize_terminal_statevector(&sv);
+        let (g0, g1) = z_marginal_from_statevector(&grid, 0, 8).unwrap();
+        // Two statevectors with one digest: the shot drew from the second.
+        let mut segment = segment_from(grid, 8, g0, g1, p0, p1);
+        let mut second = segment.marginal_witnesses[0].clone();
+        second.pre_measure_statevector = sv;
+        assert_eq!(
+            calculate_terminal_statevector_digest(&second.pre_measure_statevector),
+            second.pre_measure_statevector_digest
+        );
+        segment.marginal_witnesses.push(second);
+        assert_eq!(marginal_constraint_error(&segment), None);
     }
 
     #[test]
