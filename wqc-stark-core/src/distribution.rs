@@ -464,15 +464,23 @@ pub fn sample_counts_from_probabilities(
         cumulative.push((label.clone(), acc));
     }
 
+    // Count by outcome index and name the outcomes once at the end: a shot
+    // then costs a draw and a scan, with no allocation. A label listed twice
+    // adds up, as it did counted by label.
+    let mut tally = vec![0u64; cumulative.len()];
     let mut rng = SamplingRng::new(seed);
     for _ in 0..shots {
         let r = rng.uniform();
-        let label = cumulative
+        let index = cumulative
             .iter()
-            .find(|(_, c)| r <= *c)
-            .map(|(label, _)| label.clone())
-            .unwrap_or_else(|| cumulative.last().unwrap().0.clone());
-        *counts.entry(label).or_insert(0) += 1;
+            .position(|(_, c)| r <= *c)
+            .unwrap_or(cumulative.len() - 1);
+        tally[index] += 1;
+    }
+    for ((label, _), n) in cumulative.into_iter().zip(tally) {
+        if n > 0 {
+            *counts.entry(label).or_insert(0) += n;
+        }
     }
     counts
 }
@@ -588,6 +596,24 @@ mod tests {
         let mut segment = bell_segment();
         segment.probabilities = vec![("11".into(), 0.5), ("00".into(), 0.5)];
         assert!(!verify_distribution_segment(&segment));
+    }
+
+    /// A label listed twice gets the shots of both entries.
+    #[test]
+    fn a_label_listed_twice_adds_up() {
+        let probs = [
+            ("0".to_string(), 0.25),
+            ("1".to_string(), 0.5),
+            ("0".to_string(), 0.25),
+        ];
+        let mut rng = crate::sampling_rng::SamplingRng::new(3);
+        let mut want = std::collections::BTreeMap::new();
+        for _ in 0..512 {
+            let r = rng.uniform();
+            let label = if r <= 0.25 || r > 0.75 { "0" } else { "1" };
+            *want.entry(label.to_string()).or_insert(0u64) += 1;
+        }
+        assert_eq!(sample_counts_from_probabilities(&probs, 512, 3), want);
     }
 
     #[test]
