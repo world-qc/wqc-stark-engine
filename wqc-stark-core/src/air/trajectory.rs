@@ -20,7 +20,10 @@ pub const LEAF_PCS_BUNDLE_MAX_CERTS: usize = 64;
 /// in zk. Its leaf PCS bundle holds a certificate for each, one for the shot
 /// sampling, and, when the segment links to a unitary leaf
 /// (`unitary_link_digest`), one for that leaf. A segment with more is proved
-/// without the zk tail, as one over the event or qubit cap is.
+/// without the zk tail, as one over the event or qubit cap is. The count
+/// takes the unitary side as one leaf, as every caller of
+/// `compose_unitary_trajectory_leaf` gives it today; a unitary side of
+/// several leaves would need its certificates counted here too.
 pub fn trajectory_marginal_zk_max_witnesses(links_unitary: bool) -> usize {
     LEAF_PCS_BUNDLE_MAX_CERTS - 1 - usize::from(links_unitary)
 }
