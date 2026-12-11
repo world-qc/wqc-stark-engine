@@ -5,6 +5,7 @@ use p3_field::{PrimeCharacteristicRing, PrimeField32};
 use p3_mersenne_31::Mersenne31;
 
 use crate::aggregation::CHILD_HASH_LEN;
+use crate::air::trajectory::LEAF_PCS_BUNDLE_MAX_CERTS;
 use crate::plonky3_stark::aggregation_air::AGG_WIDTH;
 
 use super::air::{REC_KIND_AGG, REC_KIND_LEAF};
@@ -1249,7 +1250,7 @@ pub fn encode_leaf_bundle(out: &mut Vec<u8>, bundle: &LeafPcsBundle) {
 /// Decodes a leaf PCS bundle starting at `offset`.
 pub fn decode_leaf_bundle(proof: &[u8], offset: usize) -> Option<(LeafPcsBundle, usize)> {
     let (len, cursor) = read_u32_le(proof, offset)?;
-    if len == 0 || len as usize > 64 {
+    if len == 0 || len as usize > LEAF_PCS_BUNDLE_MAX_CERTS {
         return None;
     }
     let mut certs = Vec::with_capacity(len as usize);
@@ -1439,7 +1440,7 @@ fn diagnose_decode_side(
         }
         SIDE_LEAF => {
             let (len, cursor) = read_u32_le(proof, cursor).ok_or(format!("{side} bundle len"))?;
-            if len == 0 || len as usize > 64 {
+            if len == 0 || len as usize > LEAF_PCS_BUNDLE_MAX_CERTS {
                 return Err(format!("{side} bundle len {len}"));
             }
             let mut certs = Vec::with_capacity(len as usize);

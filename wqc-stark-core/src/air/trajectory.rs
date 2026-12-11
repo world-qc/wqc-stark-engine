@@ -13,6 +13,21 @@ pub const TRAJ_MARGINAL_EPSILON: f64 = 1e-5;
 /// Maximum qubit width for in-segment trajectory marginal zk (streaming Born AIR).
 pub const TRAJ_MARGINAL_ZK_MAX_QUBITS: usize = 16;
 
+/// Most certificates one leaf PCS bundle carries: what a verifier decodes.
+pub const LEAF_PCS_BUNDLE_MAX_CERTS: usize = 64;
+
+/// Most marginal witnesses (distinct pre-measure states) a trajectory proves
+/// in zk. Its leaf PCS bundle holds a certificate for each, one for the shot
+/// sampling, and, when the segment links to a unitary leaf
+/// (`unitary_link_digest`), one for that leaf. A segment with more is proved
+/// without the zk tail, as one over the event or qubit cap is. The count
+/// takes the unitary side as one leaf, as every caller of
+/// `compose_unitary_trajectory_leaf` gives it today; a unitary side of
+/// several leaves would need its certificates counted here too.
+pub fn trajectory_marginal_zk_max_witnesses(links_unitary: bool) -> usize {
+    LEAF_PCS_BUNDLE_MAX_CERTS - 1 - usize::from(links_unitary)
+}
+
 /// Dense host marginal check. Matches `wqc-core` mid-circuit sampling (`qubit_count <= 20`).
 /// Wider than the zk cap: algebraic verify still runs when a zk tail is not emitted.
 pub const TRAJ_MARGINAL_HOST_MAX_QUBITS: usize = 20;

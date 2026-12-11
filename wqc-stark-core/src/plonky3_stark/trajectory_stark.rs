@@ -7,6 +7,7 @@ pub use crate::air::trajectory::TRAJ_MARGINAL_ZK_MAX_QUBITS;
 use p3_uni_stark::{prove, verify};
 
 use crate::air::shot_sampling::{collect_shot_sampling_events, segment_supports_shot_sampling_zk};
+use crate::air::trajectory::trajectory_marginal_zk_max_witnesses;
 use crate::trajectory::{TrajectoryMarginalWitness, TrajectorySegment};
 
 use super::config::{circle_config_for_security_level, WqcStarkConfig};
@@ -54,6 +55,10 @@ fn build_marginal_matrix(
 /// and per-shot Bernoulli sampling.
 pub fn segment_supports_trajectory_zk(segment: &TrajectorySegment) -> bool {
     if segment.marginal_witnesses.is_empty() {
+        return false;
+    }
+    let links_unitary = !segment.unitary_link_digest.is_empty();
+    if segment.marginal_witnesses.len() > trajectory_marginal_zk_max_witnesses(links_unitary) {
         return false;
     }
     let qubit_count = segment.qubit_count as usize;
@@ -386,6 +391,26 @@ mod tests {
         assert!(verify_trajectory_stark_bundle(
             "sub-traj", &segment, &bundle, ""
         ));
+    }
+
+    /// Past the leaf PCS bundle's certificates, a segment is not proved in
+    /// zk: 62 witnesses with a unitary link (64 certificates), 63 without.
+    #[test]
+    fn witnesses_past_the_bundle_cap_are_not_zk() {
+        let one = if_demo_segment();
+        assert!(!one.unitary_link_digest.is_empty());
+        let with = |n: usize, link: bool| {
+            let mut s = one.clone();
+            s.marginal_witnesses = vec![one.marginal_witnesses[0].clone(); n];
+            if !link {
+                s.unitary_link_digest.clear();
+            }
+            segment_supports_trajectory_zk(&s)
+        };
+        assert!(with(62, true));
+        assert!(!with(63, true));
+        assert!(with(63, false));
+        assert!(!with(64, false));
     }
 
     #[test]
