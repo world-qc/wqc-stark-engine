@@ -10,10 +10,9 @@ use super::fri_fold_air::{
 };
 use super::fri_fold_bind::{
     bind_fri_fold_bundle_to_proof_width, fri_fold_bundle_from_proof, AggFriFoldBundle,
+    FRI_FOLD_HOST_MARKER_MAX_STEPS,
 };
-use super::fri_fold_group::{
-    verify_fri_fold_group_proof, FriFoldGroupProof, FRI_FOLD_GROUP_MAX_STEPS, FRI_FOLD_KIND_YX,
-};
+use super::fri_fold_group::{verify_fri_fold_group_proof, FriFoldGroupProof, FRI_FOLD_KIND_YX};
 
 /// Leaf/Agg PCS FriFold wire version (after Mmcs fold version in V6 cert).
 ///
@@ -87,9 +86,9 @@ pub fn apply_leaf_fri_fold_m4c_folds_with_queries(
     if total == 0 {
         return Ok(LeafFriFoldGroups::default());
     }
-    if total > FRI_FOLD_GROUP_MAX_STEPS {
+    if total > FRI_FOLD_HOST_MARKER_MAX_STEPS {
         return Err(format!(
-            "FriFold host-only marker too many steps: {total} > {FRI_FOLD_GROUP_MAX_STEPS}"
+            "FriFold host-only marker too many steps: {total} > {FRI_FOLD_HOST_MARKER_MAX_STEPS}"
         ));
     }
 

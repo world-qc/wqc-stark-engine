@@ -16,8 +16,8 @@ use super::deep_ro_leaf_trace_air::DeepRoLeafTraceStepProof;
 use super::deep_ro_trace_air::DeepRoTraceStepProof;
 use super::fri_fold_air::FriFoldStepProof;
 use super::fri_fold_bind::{
-    AGG_FRI_MAX_FOLD_YS, AGG_FRI_MAX_ROUNDS, AGG_FRI_PROVEN_QUERIES, LEAF_FRI_MAX_ROUNDS,
-    LEAF_FRI_PROVEN_QUERIES,
+    AGG_FRI_MAX_FOLD_YS, AGG_FRI_MAX_ROUNDS, AGG_FRI_PROVEN_QUERIES,
+    FRI_FOLD_HOST_MARKER_MAX_STEPS, LEAF_FRI_MAX_ROUNDS, LEAF_FRI_PROVEN_QUERIES,
 };
 use super::fri_fold_group::{FriFoldGroupProof, FRI_FOLD_GROUP_MAX_STEPS, FRI_FOLD_KIND_YX};
 use super::fri_fold_m4c::{LeafFriFoldGroups, LEAF_FRI_FOLD_V};
@@ -663,11 +663,18 @@ fn encode_fri_fold_group(out: &mut Vec<u8>, g: &FriFoldGroupProof) {
 fn decode_fri_fold_group(proof: &[u8], offset: usize) -> Option<(FriFoldGroupProof, usize)> {
     let kind = *proof.get(offset)?;
     let (step_count, cursor) = read_u32_le(proof, offset + 1)?;
-    if step_count == 0 || step_count as usize > FRI_FOLD_GROUP_MAX_STEPS {
-        return None;
-    }
     let (log_folded_height, cursor) = read_u32_le(proof, cursor)?;
     let (stark_len, cursor) = read_u32_le(proof, cursor)?;
+    // A host-only marker (no nested STARK) covers every fold step of the parent
+    // proof; a group STARK packs at most `FRI_FOLD_GROUP_MAX_STEPS`.
+    let max_steps = if stark_len == 0 {
+        FRI_FOLD_HOST_MARKER_MAX_STEPS
+    } else {
+        FRI_FOLD_GROUP_MAX_STEPS
+    };
+    if step_count == 0 || step_count as usize > max_steps {
+        return None;
+    }
     let end = cursor + stark_len as usize;
     let group_stark = proof.get(cursor..end)?.to_vec();
     Some((
@@ -1928,6 +1935,42 @@ mod tests {
     use crate::plonky3_stark::recursion::build_leaf_pcs_bundle_from_child;
     use crate::trace_spec::idle_qubit0_trace;
     use crate::transcript::StarkContext;
+
+    #[test]
+    fn fri_fold_group_decode_caps_steps_by_marker_kind() {
+        let group = |step_count: usize, group_stark: Vec<u8>| FriFoldGroupProof {
+            kind: FRI_FOLD_KIND_YX,
+            step_count: step_count as u32,
+            log_folded_height: u32::MAX,
+            group_stark,
+        };
+        let roundtrip = |g: &FriFoldGroupProof| {
+            let mut wire = Vec::new();
+            encode_fri_fold_group(&mut wire, g);
+            decode_fri_fold_group(&wire, 0).map(|(d, end)| (d, end == wire.len()))
+        };
+        // Host-only markers cover every fold step of the parent proof.
+        for steps in [FRI_FOLD_GROUP_MAX_STEPS + 1, FRI_FOLD_HOST_MARKER_MAX_STEPS] {
+            let g = group(steps, Vec::new());
+            assert_eq!(
+                roundtrip(&g),
+                Some((g.clone(), true)),
+                "host marker {steps}"
+            );
+        }
+        assert_eq!(
+            roundtrip(&group(FRI_FOLD_HOST_MARKER_MAX_STEPS + 1, Vec::new())),
+            None
+        );
+        // A nested group STARK keeps the smaller cap.
+        let g = group(FRI_FOLD_GROUP_MAX_STEPS, vec![1, 2, 3]);
+        assert_eq!(roundtrip(&g), Some((g.clone(), true)));
+        assert_eq!(
+            roundtrip(&group(FRI_FOLD_GROUP_MAX_STEPS + 1, vec![1, 2, 3])),
+            None
+        );
+        assert_eq!(roundtrip(&group(0, Vec::new())), None);
+    }
 
     #[test]
     fn parse_rec_agg_sides_v6_roundtrip_none_sides() {

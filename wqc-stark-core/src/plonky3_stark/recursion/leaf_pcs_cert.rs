@@ -1008,6 +1008,66 @@ mod tests {
         assert!(verify_leaf_pcs_certificate(&proof, &cert));
     }
 
+    /// An 8-qubit Born leaf at `ultra` (40 FRI queries) has more than 256 FriFold steps.
+    /// Its host-only marker must still build, survive the wire and verify.
+    #[test]
+    fn born_leaf_ultra_frifold_marker_past_group_cap() {
+        use crate::distribution::DistributionSegment;
+        use crate::plonky3_stark::generate_born_stark_proof;
+        use crate::plonky3_stark::recursion::transcript_v6::{
+            decode_leaf_pcs_bundle_bytes, encode_leaf_pcs_bundle_bytes,
+        };
+        use crate::plonky3_stark::recursion::{FRI_FOLD_GROUP_MAX_STEPS, FRI_FOLD_KIND_YX};
+        use crate::plonky3_stark::BornStarkContext;
+
+        const N: u32 = 8;
+        let dim = 1usize << N;
+        let amp = 1.0f64 / (dim as f64).sqrt();
+        let sv = vec![(amp, 0.0); dim];
+        let probs = vec![("0".into(), 0.5), ("1".into(), 0.5)];
+        let binding =
+            crate::distribution::BornBinding::from_specs(N, 1, &[(0, 0)], sv).expect("bind");
+        let segment = DistributionSegment {
+            sample_seed: 7,
+            shots: 1024,
+            measurement_spec_hash: "spec".into(),
+            probability_digest: crate::distribution::calculate_probability_digest(&probs),
+            probabilities: probs,
+            born_binding: Some(binding),
+        };
+        let link = segment
+            .born_binding
+            .as_ref()
+            .unwrap()
+            .terminal_statevector_digest
+            .clone();
+        let born_ctx = BornStarkContext {
+            sub_task_id: "sub-born-ultra",
+            probability_digest: &segment.probability_digest,
+            terminal_statevector_digest: &link,
+            security_level: "ultra",
+        };
+        let born_inner = generate_born_stark_proof(&born_ctx, &segment).expect("born prove");
+        let leaf =
+            crate::aggregation::encode_born_leaf("sub-born-ultra", &segment, Some(&born_inner));
+        let plonky3 = born_plonky3_from_child(&leaf).expect("born plonky3");
+        let proof = proof_from_plonky3(&plonky3).expect("proof");
+        assert_eq!(fri_queries_from_proof(&proof).expect("n"), 40);
+        let stmt = leaf_stmt_digest(LeafKind::Born, &proof).expect("stmt");
+        let cert = build_leaf_pcs_certificate(&proof, LeafKind::Born, stmt).expect("cert");
+        let marker = cert.fri_fold_groups.fold_ys.as_ref().expect("YX marker");
+        assert_eq!(marker.kind, FRI_FOLD_KIND_YX);
+        assert!(marker.group_stark.is_empty());
+        assert!(marker.step_count as usize > FRI_FOLD_GROUP_MAX_STEPS);
+
+        let wire = encode_leaf_pcs_bundle_bytes(&LeafPcsBundle {
+            certs: vec![cert.clone()],
+        });
+        let decoded = decode_leaf_pcs_bundle_bytes(&wire).expect("decode leaf pcs bundle");
+        assert_eq!(decoded.certs.len(), 1);
+        assert!(verify_leaf_pcs_certificate(&proof, &decoded.certs[0]));
+    }
+
     #[test]
     #[ignore = "slow; local only — leaf PCS prove + dual-bind verify (Poseidon ValMmcs)"]
     fn unitary_leaf_pcs_poseidon_mmcs_mode_roundtrip() {
