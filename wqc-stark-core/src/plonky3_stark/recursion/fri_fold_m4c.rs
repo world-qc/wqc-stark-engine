@@ -191,6 +191,14 @@ pub fn bind_fri_fold_with_groups(
             return Ok(());
         }
         if gy.group_stark.is_empty() {
+            // Host-only Y marker: like YX, its step count must be the steps it covers.
+            if gy.step_count as usize != fold_ys.len() {
+                return Err(format!(
+                    "FriFold Y step_count {} != fold_ys {}",
+                    gy.step_count,
+                    fold_ys.len()
+                ));
+            }
             for (i, step) in fold_ys.iter().enumerate() {
                 if !verify_fri_fold_y_native(step) {
                     return Err(format!("FriFold Y host-native failed at {i}"));
@@ -266,4 +274,55 @@ pub fn bind_fri_fold_with_groups(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::aggregation::CHILD_HASH_LEN;
+    use crate::plonky3_stark::aggregation::AggregationContext;
+    use crate::plonky3_stark::aggregation_air::AGG_WIDTH;
+    use crate::plonky3_stark::generate_aggregation_proof;
+    use crate::plonky3_stark::recursion::fri_fold_group::FRI_FOLD_KIND_Y;
+    use crate::plonky3_stark::transcript_v4::decode_agg_proof_owned;
+
+    /// A host-only Y marker binds its step count to the fold_y steps, as YX and
+    /// X markers do.
+    #[test]
+    fn host_only_y_marker_step_count_must_match_fold_ys() {
+        let ctx = AggregationContext {
+            parent_task_id: "parent-y",
+            compose_label: "L1:0",
+            manifest_root_hash: "",
+            left_child_hash: [3u8; CHILD_HASH_LEN],
+            right_child_hash: [5u8; CHILD_HASH_LEN],
+            security_level: "low",
+        };
+        let transcript = generate_aggregation_proof(&ctx).expect("prove");
+        let plonky3 = decode_agg_proof_owned(&transcript, &ctx).expect("decode");
+        let proof: Proof<WqcStarkConfig> = postcard::from_bytes(&plonky3).expect("postcard");
+        let bundle = fri_fold_bundle_from_proof(&proof, AGG_WIDTH).expect("bundle");
+        let groups = |step_count: usize| LeafFriFoldGroups {
+            fold_ys: Some(FriFoldGroupProof {
+                kind: FRI_FOLD_KIND_Y,
+                step_count: step_count as u32,
+                log_folded_height: u32::MAX,
+                group_stark: Vec::new(),
+            }),
+            fold_xs_by_log_h: Vec::new(),
+        };
+        let bind = |n: usize| {
+            bind_fri_fold_with_groups(
+                &proof,
+                &bundle.fold_ys,
+                &bundle.fold_xs,
+                &groups(n),
+                AGG_WIDTH,
+            )
+        };
+        let n = bundle.fold_ys.len();
+        assert!(bind(n).is_ok());
+        assert!(bind(n + 1).is_err());
+        assert!(bind(n - 1).is_err());
+    }
 }
