@@ -35,6 +35,14 @@ pub const AGG_FRI_MAX_FOLD_YS_PER_QUERY: usize = 4;
 /// Max total first-layer fold_y steps across proven queries.
 pub const AGG_FRI_MAX_FOLD_YS: usize = AGG_FRI_MAX_FOLD_YS_PER_QUERY * AGG_FRI_PROVEN_QUERIES;
 
+/// Max fold steps behind one host-only FriFold marker (a YX marker with an empty
+/// `group_stark`): every proven query of a leaf or aggregation proof, each with its
+/// fold_y steps and one fold_x per commit-phase round. [`fri_fold_bundle_from_proof`]
+/// never yields more. The verifier rebuilds the steps from the parent proof and
+/// checks the marker's `step_count` against them, so this bound only limits decode.
+pub const FRI_FOLD_HOST_MARKER_MAX_STEPS: usize =
+    MAX_FRI_PROVEN_QUERIES * (AGG_FRI_MAX_FOLD_YS_PER_QUERY + LEAF_FRI_MAX_ROUNDS);
+
 #[derive(Debug, Clone)]
 pub(crate) struct FoldWitness {
     index: usize,
