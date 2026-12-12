@@ -665,9 +665,9 @@ fn decode_fri_fold_group(proof: &[u8], offset: usize) -> Option<(FriFoldGroupPro
     let (step_count, cursor) = read_u32_le(proof, offset + 1)?;
     let (log_folded_height, cursor) = read_u32_le(proof, cursor)?;
     let (stark_len, cursor) = read_u32_le(proof, cursor)?;
-    // A host-only marker (no nested STARK) covers every fold step of the parent
-    // proof; a group STARK packs at most `FRI_FOLD_GROUP_MAX_STEPS`.
-    let max_steps = if stark_len == 0 {
+    // A host-only YX marker (no nested STARK) covers every fold step of the
+    // parent proof; a group STARK packs at most `FRI_FOLD_GROUP_MAX_STEPS`.
+    let max_steps = if kind == FRI_FOLD_KIND_YX && stark_len == 0 {
         FRI_FOLD_HOST_MARKER_MAX_STEPS
     } else {
         FRI_FOLD_GROUP_MAX_STEPS
@@ -1938,6 +1938,7 @@ mod tests {
 
     #[test]
     fn fri_fold_group_decode_caps_steps_by_marker_kind() {
+        use crate::plonky3_stark::recursion::{FRI_FOLD_KIND_X, FRI_FOLD_KIND_Y};
         let group = |step_count: usize, group_stark: Vec<u8>| FriFoldGroupProof {
             kind: FRI_FOLD_KIND_YX,
             step_count: step_count as u32,
@@ -1970,6 +1971,14 @@ mod tests {
             None
         );
         assert_eq!(roundtrip(&group(0, Vec::new())), None);
+        // Only YX markers are host-only; Y and X markers keep the group cap.
+        for kind in [FRI_FOLD_KIND_Y, FRI_FOLD_KIND_X] {
+            let g = FriFoldGroupProof {
+                kind,
+                ..group(FRI_FOLD_GROUP_MAX_STEPS + 1, Vec::new())
+            };
+            assert_eq!(roundtrip(&g), None, "kind {kind}");
+        }
     }
 
     #[test]

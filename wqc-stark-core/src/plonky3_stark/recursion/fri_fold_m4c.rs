@@ -82,6 +82,9 @@ pub fn apply_leaf_fri_fold_m4c_folds_with_queries(
     num_queries: usize,
 ) -> Result<LeafFriFoldGroups, String> {
     let _ = num_queries;
+    // `fri_fold_bundle_from_proof` caps queries, fold_y per query and rounds, so
+    // `total` stays within `FRI_FOLD_HOST_MARKER_MAX_STEPS`, which is derived
+    // from those caps. The check guards the decoder's bound.
     let total = bundle.fold_ys.len() + bundle.fold_xs.len();
     if total == 0 {
         return Ok(LeafFriFoldGroups::default());
