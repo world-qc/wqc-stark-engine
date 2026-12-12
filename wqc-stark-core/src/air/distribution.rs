@@ -16,6 +16,24 @@ pub const BORN_FIXED_POINT_SCALE: f64 = 10_000.0;
 /// Allowed absolute error when comparing Born probabilities (f64).
 pub const BORN_PROB_EPSILON: f64 = 1e-5;
 
+/// Grid the prover snaps each terminal amplitude component onto before it is
+/// bound (`round(x * 1e6) / 1e6`, zk-STARK.md §7.1).
+pub const BORN_AMPLITUDE_GRID: f64 = 1e-6;
+
+/// How far the probability mass of a grid-snapped statevector may sit from 1.0.
+///
+/// Snapping moves a component `x` by at most `h = BORN_AMPLITUDE_GRID / 2`, so
+/// `x²` moves by at most `2|x|h + h²`. Summed over every component this is the
+/// most the snapped vector's mass can differ from that of a normalized state;
+/// [`BORN_PROB_EPSILON`] covers floating-point error on top. A non-finite
+/// component gives a non-finite tolerance, which the caller rejects.
+pub fn born_mass_tolerance(statevector: &[(f64, f64)]) -> f64 {
+    let h = BORN_AMPLITUDE_GRID / 2.0;
+    statevector.iter().fold(BORN_PROB_EPSILON, |t, (re, im)| {
+        t + 2.0 * h * (re.abs() + im.abs()) + 2.0 * h * h
+    })
+}
+
 /// One terminal MEASURE wire in program order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BornMeasureSpec {
@@ -134,8 +152,10 @@ pub fn born_constraint_failure(segment: &DistributionSegment) -> Option<(u32, St
 
     let total: f64 = recomputed.values().sum();
     // `total > 0` used to skip this check. A zero or non-finite state then
-    // matched an empty table and was accepted.
-    if !total.is_finite() || (total - 1.0).abs() > BORN_PROB_EPSILON {
+    // matched an empty table and was accepted. The amplitudes sit on the
+    // snapping grid, so the mass is 1.0 only to within what snapping can move.
+    let tolerance = born_mass_tolerance(&binding.terminal_statevector);
+    if !total.is_finite() || !tolerance.is_finite() || (total - 1.0).abs() > tolerance {
         return Some((
             4,
             format!("probability mass deviates from 1.0 (sum={total})"),
@@ -245,6 +265,58 @@ mod tests {
         let (code, message) = born_constraint_failure(&outside).expect("reject");
         assert_eq!(code, 3);
         assert!(message.contains("Born rule"));
+    }
+
+    /// A uniform state on `n` qubits with every amplitude snapped onto the grid,
+    /// optionally scaled, with the claimed table recomputed from it.
+    fn snapped_uniform(n: u32, scale: f64) -> DistributionSegment {
+        let dim = 1usize << n;
+        let amp = scale / (dim as f64).sqrt();
+        let amp = (amp / BORN_AMPLITUDE_GRID).round() * BORN_AMPLITUDE_GRID;
+        let sv = vec![(amp, 0.0); dim];
+        let measures: Vec<BornMeasureSpec> = (0..n)
+            .map(|q| BornMeasureSpec { qubit: q, cbit: q })
+            .collect();
+        let probs: Vec<(String, f64)> =
+            born_probabilities_from_statevector(&sv, n as usize, &measures, n as usize)
+                .expect("born")
+                .into_iter()
+                .collect();
+        let specs: Vec<(u32, u32)> = (0..n).map(|q| (q, q)).collect();
+        let binding = BornBinding::from_specs(n, n, &specs, sv).expect("bind");
+        DistributionSegment {
+            sample_seed: 1,
+            shots: 1,
+            measurement_spec_hash: "spec".into(),
+            probability_digest: calculate_probability_digest(&probs),
+            probabilities: probs,
+            born_binding: Some(binding),
+        }
+    }
+
+    /// From 13 qubits a uniform state snapped onto the grid has mass more than
+    /// `BORN_PROB_EPSILON` from 1.0 (1.28e-4 at 14 and 16). That is snapping, not
+    /// a wrong state, so it must pass; a mass off by more than snapping allows
+    /// must not.
+    #[test]
+    fn born_mass_allows_grid_snapping_only() {
+        for n in [13, 14, 15, 16] {
+            assert_eq!(
+                born_constraint_failure(&snapped_uniform(n, 1.0)),
+                None,
+                "{n} qubits"
+            );
+        }
+        for n in [8, 14, 16] {
+            let failure = born_constraint_failure(&snapped_uniform(n, 1.001));
+            assert_eq!(failure.map(|f| f.0), Some(4), "{n} qubits scaled");
+        }
+    }
+
+    #[test]
+    fn born_mass_tolerance_is_not_finite_for_a_non_finite_amplitude() {
+        assert!(!born_mass_tolerance(&[(f64::NAN, 0.0)]).is_finite());
+        assert!(!born_mass_tolerance(&[(0.5, f64::INFINITY)]).is_finite());
     }
 
     #[test]

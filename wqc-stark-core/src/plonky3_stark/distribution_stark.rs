@@ -346,6 +346,40 @@ mod tests {
         assert!(!verify_born_stark_proof(&bad, &segment, &proof));
     }
 
+    /// The prover binds amplitudes snapped onto the 1e-6 grid. On 14 qubits the
+    /// snapped uniform state's mass is 1.28e-4 from 1.0, which must still prove
+    /// and verify.
+    #[test]
+    fn born_zk_proves_a_grid_snapped_14_qubit_state() {
+        use crate::air::distribution::BORN_AMPLITUDE_GRID;
+
+        let mut segment = wide_plus_segment(14);
+        let binding = segment.born_binding.as_mut().expect("binding");
+        for (re, _) in binding.terminal_statevector.iter_mut() {
+            *re = (*re / BORN_AMPLITUDE_GRID).round() * BORN_AMPLITUDE_GRID;
+        }
+        let sv = std::mem::take(&mut binding.terminal_statevector);
+        // Claim what the snapped vector gives, as wqc-core does.
+        let measure = [crate::air::distribution::BornMeasureSpec { qubit: 0, cbit: 0 }];
+        let probs: Vec<(String, f64)> =
+            crate::air::distribution::born_probabilities_from_statevector(&sv, 14, &measure, 1)
+                .expect("born")
+                .into_iter()
+                .collect();
+        *binding = BornBinding::from_specs(14, 1, &[(0, 0)], sv).expect("bind");
+        let sv_digest = binding.terminal_statevector_digest.clone();
+        segment.probability_digest = calculate_probability_digest(&probs);
+        segment.probabilities = probs;
+        let ctx = BornStarkContext {
+            sub_task_id: "sub-born-14q-grid",
+            probability_digest: &segment.probability_digest,
+            terminal_statevector_digest: &sv_digest,
+            security_level: "low",
+        };
+        let proof = generate_born_stark_proof(&ctx, &segment).expect("prove 14q");
+        assert!(verify_born_stark_proof(&ctx, &segment, &proof));
+    }
+
     #[test]
     fn streaming_born_zk_supports_8_qubits() {
         let segment = wide_plus_segment(8);
