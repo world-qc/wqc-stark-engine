@@ -314,6 +314,15 @@ mod tests {
     }
 
     #[test]
+    fn born_mass_tolerance_adds_each_component_snapping_bound() {
+        let h = BORN_AMPLITUDE_GRID / 2.0;
+        let expected = BORN_PROB_EPSILON + 2.0 * h * (0.5 + 0.25) + 2.0 * h * h;
+        let got = born_mass_tolerance(&[(0.5, -0.25)]);
+        assert!((got - expected).abs() < 1e-18, "{got} != {expected}");
+        assert_eq!(born_mass_tolerance(&[]), BORN_PROB_EPSILON);
+    }
+
+    #[test]
     fn born_mass_tolerance_is_not_finite_for_a_non_finite_amplitude() {
         assert!(!born_mass_tolerance(&[(f64::NAN, 0.0)]).is_finite());
         assert!(!born_mass_tolerance(&[(0.5, f64::INFINITY)]).is_finite());
