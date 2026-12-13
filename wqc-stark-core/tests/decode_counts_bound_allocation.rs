@@ -110,6 +110,7 @@ fn trajectory_counts_past_their_bytes_are_refused() {
     state.extend_from_slice(&0f64.to_le_bytes());
     state.extend_from_slice(&0f64.to_le_bytes());
     state.extend_from_slice(&MAX); // its state's length
+    state.push(0); // its digest, empty: the witness is whole
     assert!(
         decode_trajectory_segment(&state, b"_M31_TRAJ_V2_").is_none(),
         "state"
@@ -189,6 +190,32 @@ fn a_born_binding_names_no_more_classical_bits_than_submit_takes() {
     );
     assert!(segment(17).is_none(), "17 bits");
     assert!(segment(u32::MAX).is_none(), "u32::MAX bits");
+}
+
+#[test]
+fn a_born_binding_measures_only_its_qubits_into_its_bits() {
+    // Two qubits, two classical bits; the verifier indexes the outcome's bits
+    // and qubits by a MEASURE's, so one out of range must not pass.
+    let segment = |qubit: u32, cbit: u32| {
+        let mut p = dist_header(true);
+        p.extend_from_slice(&0u32.to_le_bytes()); // no probabilities
+        p.extend_from_slice(&2u32.to_le_bytes()); // qubits
+        p.extend_from_slice(&2u32.to_le_bytes()); // classical bits
+        p.extend_from_slice(&1u32.to_le_bytes()); // one MEASURE
+        p.extend_from_slice(&qubit.to_le_bytes());
+        p.extend_from_slice(&cbit.to_le_bytes());
+        p.extend_from_slice(&4u32.to_le_bytes()); // four amplitudes
+        for v in [1.0f64, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] {
+            p.extend_from_slice(&v.to_le_bytes());
+        }
+        decode_distribution_segment(&p, 0)
+    };
+    assert!(
+        segment(1, 1).and_then(|(s, _)| s.born_binding).is_some(),
+        "in range"
+    );
+    assert!(segment(2, 0).is_none(), "qubit out of range");
+    assert!(segment(0, 2).is_none(), "cbit out of range");
 }
 
 /// The path the orchestrator takes: its FFI verifies a result's proof with

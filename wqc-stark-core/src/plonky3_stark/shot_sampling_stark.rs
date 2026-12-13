@@ -196,10 +196,8 @@ pub fn append_shot_sampling_to_bundle(mut bundle: Vec<u8>, shot_inner: &[u8]) ->
 /// `[u32 witness_count][len_i][inner_i]…` with no trailing bytes.
 pub fn split_shot_sampling_from_bundle(bundle: &[u8]) -> Option<(&[u8], &[u8])> {
     let (witness_count, mut cursor) = read_u32(bundle, 0)?;
-    // Each inner proof has at least its 4-byte length.
-    if !crate::decode_bounds::count_fits(bundle, cursor, witness_count, 4) {
-        return None;
-    }
+    // Each turn reads at least a 4-byte length or returns, so a count past
+    // the bytes ends with them.
     for _ in 0..witness_count {
         let (inner_len, next) = read_u32(bundle, cursor)?;
         cursor = next + inner_len as usize;
@@ -232,6 +230,16 @@ mod tests {
     use super::*;
     use crate::sampling_rng::SamplingRng;
     use crate::trajectory::{TrajectoryMeasureEvent, TrajectoryShotTrace};
+
+    #[test]
+    fn a_witness_count_past_the_bundle_is_refused() {
+        let mut bundle = u32::MAX.to_le_bytes().to_vec();
+        // Empty inner proofs, then a shot proof would follow.
+        for _ in 0..4 {
+            bundle.extend_from_slice(&0u32.to_le_bytes());
+        }
+        assert!(split_shot_sampling_from_bundle(&bundle).is_none());
+    }
 
     fn rng_consistent_segment() -> TrajectorySegment {
         let mut rng = SamplingRng::new(7);
