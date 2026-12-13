@@ -4,6 +4,7 @@
 //! `_M31_DIST_V2_` + sample_seed + shots + measurement_spec_hash + probability_digest + probs
 //! (`_M31_DIST_V1_` tails without `measurement_spec_hash` remain decodable for devnet replay).
 
+use crate::decode_bounds::count_fits;
 use crate::transcript::measurement_spec_binding_ok;
 
 pub const DIST_V1_MARKER: &[u8] = b"_M31_DIST_V1_";
@@ -31,7 +32,12 @@ impl BornBinding {
         measures: &[(u32, u32)],
         terminal_statevector: Vec<(f64, f64)>,
     ) -> Option<Self> {
-        if qubit_count as usize > crate::air::distribution::BORN_AIR_MAX_QUBITS {
+        if qubit_count as usize > crate::air::distribution::BORN_AIR_MAX_QUBITS
+            || classical_bit_count > BORN_MAX_CLASSICAL_BITS
+            || measures
+                .iter()
+                .any(|&(qubit, cbit)| qubit >= qubit_count || cbit >= classical_bit_count)
+        {
             return None;
         }
         let dim = 1usize << qubit_count;
@@ -200,6 +206,17 @@ pub fn encode_distribution_segment(segment: &DistributionSegment) -> Vec<u8> {
     out
 }
 
+// Least bytes of one encoded item, for `count_fits`: a probability (an empty
+// key string and the value), a Born MEASURE (qubit, cbit) and one amplitude.
+const MIN_PROBABILITY_BYTES: usize = 1 + 8;
+const MEASURE_SPEC_BYTES: usize = 4 + 4;
+const AMPLITUDE_BYTES: usize = 16;
+
+/// Most classical bits a Born binding may name: what submit takes for
+/// `sample_counts` (circuit-payload.md §5). The key of every basis state is
+/// built at this length, so the prover's count must not size it.
+const BORN_MAX_CLASSICAL_BITS: u32 = 16;
+
 fn decode_born_binding(payload: &[u8], offset: usize) -> Option<(Option<BornBinding>, usize)> {
     if offset >= payload.len() {
         return Some((None, offset));
@@ -207,6 +224,9 @@ fn decode_born_binding(payload: &[u8], offset: usize) -> Option<(Option<BornBind
     let (qubit_count, cursor) = read_u32_le(payload, offset)?;
     let (classical_bit_count, cursor) = read_u32_le(payload, cursor)?;
     let (measure_count, mut cursor) = read_u32_le(payload, cursor)?;
+    if !count_fits(payload, cursor, measure_count, MEASURE_SPEC_BYTES) {
+        return None;
+    }
     let mut measures = Vec::with_capacity(measure_count as usize);
     for _ in 0..measure_count {
         let (qubit, next) = read_u32_le(payload, cursor)?;
@@ -215,6 +235,9 @@ fn decode_born_binding(payload: &[u8], offset: usize) -> Option<(Option<BornBind
         cursor = next;
     }
     let (sv_len, mut cursor) = read_u32_le(payload, cursor)?;
+    if !count_fits(payload, cursor, sv_len, AMPLITUDE_BYTES) {
+        return None;
+    }
     let mut terminal_statevector = Vec::with_capacity(sv_len as usize);
     for _ in 0..sv_len {
         let (re, next) = read_f64_le(payload, cursor)?;
@@ -247,6 +270,9 @@ pub fn decode_distribution_segment(
     let (measurement_spec_hash, cursor) = read_cstr(proof, cursor)?;
     let (probability_digest, cursor) = read_cstr(proof, cursor)?;
     let (prob_count, mut cursor) = read_u32_le(proof, cursor)?;
+    if !count_fits(proof, cursor, prob_count, MIN_PROBABILITY_BYTES) {
+        return None;
+    }
 
     let mut probabilities = Vec::with_capacity(prob_count as usize);
     for _ in 0..prob_count {
@@ -289,6 +315,9 @@ pub fn decode_distribution_segment_v1(
     let (shots, cursor) = read_u64_le(proof, cursor)?;
     let (probability_digest, cursor) = read_cstr(proof, cursor)?;
     let (prob_count, mut cursor) = read_u32_le(proof, cursor)?;
+    if !count_fits(proof, cursor, prob_count, MIN_PROBABILITY_BYTES) {
+        return None;
+    }
 
     let mut probabilities = Vec::with_capacity(prob_count as usize);
     for _ in 0..prob_count {

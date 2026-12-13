@@ -1,5 +1,6 @@
 pub mod aggregation;
 pub mod air;
+mod decode_bounds;
 pub mod distribution;
 pub mod overlap;
 pub mod sampling_rng;

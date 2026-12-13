@@ -3,6 +3,7 @@
 //! Appended after optional distribution / Born tails:
 //! `_M31_TRAJ_V1_` or `_M31_TRAJ_V2_` + segment payload (+ optional `_M31_TRAJ_STARK_V1_` zk bundle)
 
+use crate::decode_bounds::count_fits;
 use crate::transcript::measurement_spec_binding_ok;
 
 pub const TRAJ_V1_MARKER: &[u8] = b"_M31_TRAJ_V1_";
@@ -59,6 +60,17 @@ pub struct TrajectorySegment {
     /// Deduped marginal witnesses for algebraic / zk binding (empty in legacy V1 tails).
     pub marginal_witnesses: Vec<TrajectoryMarginalWitness>,
 }
+
+// Least bytes of one encoded item, for `count_fits`: a shot (index, seed, an
+// empty outcome string, the classical-bit and MEASURE counts), a MEASURE event
+// (gate, qubit, cbit, p0, p1, outcome; V2 adds an empty digest string), a
+// marginal witness (qubit, two reference marginals, the state length, an empty
+// digest string) and one amplitude of its state.
+const MIN_SHOT_BYTES: usize = 8 + 8 + 1 + 4 + 4;
+const MIN_MEASURE_V1_BYTES: usize = 4 + 4 + 4 + 8 + 8 + 1;
+const MIN_MEASURE_V2_BYTES: usize = MIN_MEASURE_V1_BYTES + 1;
+const MIN_WITNESS_BYTES: usize = 4 + 8 + 8 + 4 + 1;
+const AMPLITUDE_BYTES: usize = 16;
 
 fn read_cstr(proof: &[u8], offset: usize) -> Option<(String, usize)> {
     let tail = proof.get(offset..)?;
@@ -238,6 +250,9 @@ fn decode_trajectory_segment_v1(
     let (measurement_spec_hash, cursor) = read_cstr(payload, cursor)?;
     let (trajectory_digest, cursor) = read_cstr(payload, cursor)?;
     let (shot_count, mut cursor) = read_u32_le(payload, cursor)?;
+    if !count_fits(payload, cursor, shot_count, MIN_SHOT_BYTES) {
+        return None;
+    }
 
     let mut traces = Vec::with_capacity(shot_count as usize);
     for _ in 0..shot_count {
@@ -250,6 +265,9 @@ fn decode_trajectory_segment_v1(
         cursor = classical_end;
         let (measure_count, next) = read_u32_le(payload, cursor)?;
         cursor = next;
+        if !count_fits(payload, cursor, measure_count, MIN_MEASURE_V1_BYTES) {
+            return None;
+        }
         let mut measures = Vec::with_capacity(measure_count as usize);
         for _ in 0..measure_count {
             let (gate_index, next) = read_u32_le(payload, cursor)?;
@@ -304,6 +322,9 @@ fn decode_trajectory_segment_v2(
     let (qubit_count, cursor) = read_u32_le(payload, cursor)?;
     let (unitary_link_digest, cursor) = read_cstr(payload, cursor)?;
     let (shot_count, mut cursor) = read_u32_le(payload, cursor)?;
+    if !count_fits(payload, cursor, shot_count, MIN_SHOT_BYTES) {
+        return None;
+    }
 
     let mut traces = Vec::with_capacity(shot_count as usize);
     for _ in 0..shot_count {
@@ -316,6 +337,9 @@ fn decode_trajectory_segment_v2(
         cursor = classical_end;
         let (measure_count, next) = read_u32_le(payload, cursor)?;
         cursor = next;
+        if !count_fits(payload, cursor, measure_count, MIN_MEASURE_V2_BYTES) {
+            return None;
+        }
         let mut measures = Vec::with_capacity(measure_count as usize);
         for _ in 0..measure_count {
             let (gate_index, next) = read_u32_le(payload, cursor)?;
@@ -346,6 +370,9 @@ fn decode_trajectory_segment_v2(
     }
 
     let (witness_count, mut cursor) = read_u32_le(payload, cursor)?;
+    if !count_fits(payload, cursor, witness_count, MIN_WITNESS_BYTES) {
+        return None;
+    }
     let mut marginal_witnesses = Vec::with_capacity(witness_count as usize);
     for _ in 0..witness_count {
         let (qubit, next) = read_u32_le(payload, cursor)?;
@@ -353,6 +380,9 @@ fn decode_trajectory_segment_v2(
         let (reference_p1, next) = read_f64_le(payload, next)?;
         let (sv_len, next) = read_u32_le(payload, next)?;
         cursor = next;
+        if !count_fits(payload, cursor, sv_len, AMPLITUDE_BYTES) {
+            return None;
+        }
         let mut pre_measure_statevector = Vec::with_capacity(sv_len as usize);
         for _ in 0..sv_len {
             let (re, next) = read_f64_le(payload, cursor)?;

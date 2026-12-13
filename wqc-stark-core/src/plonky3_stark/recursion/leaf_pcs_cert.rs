@@ -606,6 +606,10 @@ fn born_plonky3_from_child(child: &[u8]) -> Result<Vec<u8>, String> {
 fn marginal_inners_from_marginal_bundle(marginal_bundle: &[u8]) -> Result<Vec<&[u8]>, String> {
     let (witness_count, mut cursor) = read_u32_le(marginal_bundle, 0)
         .ok_or_else(|| "truncated marginal bundle header".to_string())?;
+    // Each inner proof has at least its 4-byte length.
+    if !crate::decode_bounds::count_fits(marginal_bundle, cursor, witness_count, 4) {
+        return Err("marginal bundle count past its bytes".into());
+    }
     let mut inners = Vec::with_capacity(witness_count as usize);
     for _ in 0..witness_count {
         let (inner_len, next) = read_u32_le(marginal_bundle, cursor)

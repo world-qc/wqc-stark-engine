@@ -196,6 +196,10 @@ pub fn append_shot_sampling_to_bundle(mut bundle: Vec<u8>, shot_inner: &[u8]) ->
 /// `[u32 witness_count][len_i][inner_i]…` with no trailing bytes.
 pub fn split_shot_sampling_from_bundle(bundle: &[u8]) -> Option<(&[u8], &[u8])> {
     let (witness_count, mut cursor) = read_u32(bundle, 0)?;
+    // Each inner proof has at least its 4-byte length.
+    if !crate::decode_bounds::count_fits(bundle, cursor, witness_count, 4) {
+        return None;
+    }
     for _ in 0..witness_count {
         let (inner_len, next) = read_u32(bundle, cursor)?;
         cursor = next + inner_len as usize;
