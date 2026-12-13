@@ -606,6 +606,10 @@ fn born_plonky3_from_child(child: &[u8]) -> Result<Vec<u8>, String> {
 fn marginal_inners_from_marginal_bundle(marginal_bundle: &[u8]) -> Result<Vec<&[u8]>, String> {
     let (witness_count, mut cursor) = read_u32_le(marginal_bundle, 0)
         .ok_or_else(|| "truncated marginal bundle header".to_string())?;
+    // Each inner proof has at least its 4-byte length.
+    if !crate::decode_bounds::count_fits(marginal_bundle, cursor, witness_count, 4) {
+        return Err("marginal bundle count past its bytes".into());
+    }
     let mut inners = Vec::with_capacity(witness_count as usize);
     for _ in 0..witness_count {
         let (inner_len, next) = read_u32_le(marginal_bundle, cursor)
@@ -849,6 +853,26 @@ mod tests {
     use super::*;
     use crate::plonky3_stark::generate_plonky3_proof;
     use crate::transcript::StarkContext;
+
+    // The count sizes the list of inner proofs (16 bytes each): u32::MAX of
+    // them is 64 GiB, which a host without it refuses by aborting.
+    #[test]
+    fn a_marginal_count_past_its_bytes_is_refused_before_allocating() {
+        let mut bundle = u32::MAX.to_le_bytes().to_vec();
+        bundle.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(
+            marginal_inners_from_marginal_bundle(&bundle),
+            Err("marginal bundle count past its bytes".to_string())
+        );
+        // As many empty inner proofs as the count names are read.
+        let mut honest = 2u32.to_le_bytes().to_vec();
+        honest.extend_from_slice(&0u32.to_le_bytes());
+        honest.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(
+            marginal_inners_from_marginal_bundle(&honest).map(|v| v.len()),
+            Ok(2)
+        );
+    }
 
     #[test]
     #[ignore = "slow; local only — not run in CI"]
