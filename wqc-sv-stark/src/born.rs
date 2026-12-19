@@ -43,9 +43,10 @@ pub struct Sampling {
 }
 
 /// Draw rows a leaf of `shots` shots provides ([`Sampling::draws`]): `2s + 14⌈√(2s)⌉ + 128`,
-/// rounded up to a multiple of four.
-pub fn draw_rows(shots: u32) -> usize {
-    let two_s = 2 * shots as usize;
+/// rounded up to a multiple of four. Computed in `u64`, so any `u32` shot count is in range on
+/// every target.
+pub fn draw_rows(shots: u32) -> u64 {
+    let two_s = 2 * u64::from(shots);
     let mut root = two_s.isqrt();
     if root * root < two_s {
         root += 1;
@@ -101,7 +102,8 @@ impl Sampling {
     /// multiple of four. Each draw is accepted with probability about 1/2, so by Hoeffding the
     /// draws run out before `s` acceptances with probability below `2^-100`.
     pub fn draws(&self) -> usize {
-        draw_rows(self.shots)
+        // At most MAX_SHOTS shots (`validate`): about 2^17 draws.
+        draw_rows(self.shots) as usize
     }
 
     /// Length of the counts vector: one per register value, at least one sponge block.

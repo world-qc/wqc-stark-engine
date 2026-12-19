@@ -3014,6 +3014,7 @@ fn sampling_effective_rows_count_the_born_tables() {
     use crate::leaf::sampling_effective_rows;
     assert_eq!(draw_rows(64), 424);
     assert_eq!(draw_rows(1 << 16), 136_284);
+    assert_eq!(draw_rows(u32::MAX), 8_591_232_268);
     // A unitary leaf (0 shots) is effective_rows.
     assert_eq!(sampling_effective_rows(16, 1 << 17, 0), 1 << 17);
     assert_eq!(
@@ -3030,10 +3031,14 @@ fn sampling_effective_rows_count_the_born_tables() {
 
 /// Peak RSS of sampling leaves measured on Linux (4 cores, every security level within 1%),
 /// against a node's budget for them: 300 MB plus 4.6 KB per effective row, as wqc-core's
-/// `SV_BASE_BYTES` and `SV_BYTES_PER_ROW`. The budget stays above each peak but the first,
-/// which a unitary leaf of its rows also passes by 0.13 GiB (0.97 GiB against 0.84): the 20%
-/// a node keeps back covers that. A leaf of 2^17 rows and 2^16 shots took 2.64 GiB, past the
-/// 2.25 GiB of a testnet miner, whose 354,942 rows it now exceeds.
+/// `SV_BASE_BYTES` and `SV_BYTES_PER_ROW`. The budget stays above each peak in the loop. It
+/// falls short at 2^17 rows on 16 qubits with 64 shots (1.27 GiB against 1.31) because the
+/// per-row budget already does at those rows for a unitary leaf (0.84 GiB against 0.97, 0.13
+/// short); the Born tables add no shortfall of their own, so that point is held to the
+/// unitary leaf's 0.13. The 20% a node keeps back covers both. A leaf of 2^17 rows and 2^16
+/// shots took 2.64 GiB, past the 2.25 GiB of a testnet miner, whose 354,942 rows it now
+/// exceeds. The tables of counts (2^cbits entries, at most 2^16) are left out: tens of MB at
+/// most, within the 300 MB base.
 #[test]
 fn sampling_effective_rows_cover_measured_peaks() {
     use crate::leaf::sampling_effective_rows;

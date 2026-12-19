@@ -433,7 +433,9 @@ pub fn verifier_peak_bytes(n: usize, rows: usize, shots: u64) -> u64 {
 /// up to n = 16 the states fit the fixed part of a node's budget, as they always have.
 /// Measured on an 8-core Mac (live heap, normal tier): 8.7 GiB at n = 20 and 2^19 rows, 24.3
 /// GiB at 2^22 rows, 29.7 GiB with 1024 shots, against 18.8 GiB at n = 16 and 2^22 rows.
-/// Schedulers compare this, not `rows`, with a node's `sv_max_rows`. Saturates.
+/// This is a unitary leaf's budget: it leaves out a sampling leaf's Born tables, which
+/// [`sampling_effective_rows`] adds. Schedulers compare that, not `rows`, with a node's
+/// `sv_max_rows`. Saturates.
 pub fn effective_rows(n: usize, rows: usize) -> u64 {
     let states = 1u64.checked_shl(n as u32).unwrap_or(u64::MAX);
     (rows as u64).saturating_add(3u64.saturating_mul(states.saturating_sub(1 << 16)))
@@ -455,7 +457,7 @@ pub fn sampling_effective_rows(n: usize, rows: usize, shots: u32) -> u64 {
         return base;
     }
     let states = 1u64.checked_shl(n as u32).unwrap_or(u64::MAX);
-    let draws = (crate::born::draw_rows(shots) as u64).next_power_of_two();
+    let draws = crate::born::draw_rows(shots).next_power_of_two();
     base.saturating_add(states.saturating_add(states / 2))
         .saturating_add(draws.saturating_add(draws / 2))
 }

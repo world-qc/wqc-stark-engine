@@ -68,8 +68,8 @@ circuits ship behind bit 6 (see [Mid-circuit measurement](#mid-circuit-measureme
   8-core Mac): n = 20 proves one rounding step (2^19 rows) in 51 s and 8.7 GiB, and 2^22 rows
   in 203 s and 24.3 GiB (283 s and 29.7 GiB with 1024 shots), against 18.8 GiB at n = 16 and
   2^22 rows; the proof stays about 300 KB and verifies in 10–32 ms. A node therefore budgets
-  `leaf::effective_rows(n, rows)`, the rows plus 3 per basis state above 2^16, against what it
-  can prove; up to n = 16 that is the rows.
+  a unitary leaf as `leaf::effective_rows(n, rows)`, the rows plus 3 per basis state above
+  2^16, against what it can prove; up to n = 16 that is the rows.
 - A sampling leaf's Born tables cost memory at every n: on Linux (peak RSS, alike at every
   security level) 4.9–6.0 KB per basis state, and up to 6.4 KB per row of the draw table,
   which is `born::draw_rows(shots)` (about 2 per shot) padded to a power of two. At n = 16

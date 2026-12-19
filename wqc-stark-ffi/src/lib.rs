@@ -952,7 +952,8 @@ pub extern "C" fn wqc_sv_sampling_effective_rows(qubit_count: u32, rows: u64, sh
 
 /// The qubits of the v2 leaf `circuit_json` on `qubit_count` qubits becomes, as
 /// `wqc_sv_leaf_rows` reads it: the register plus one ancilla per RESET that needs one. This,
-/// not `qubit_count`, is the `n` of `wqc_sv_effective_rows`.
+/// not `qubit_count`, is the `n` of `wqc_sv_sampling_effective_rows` (and of
+/// `wqc_sv_effective_rows`).
 ///
 /// Returns the qubit count, `-1` if the circuit has no v2 leaf (as for `wqc_sv_leaf_rows`), or
 /// `-99` on panic.
