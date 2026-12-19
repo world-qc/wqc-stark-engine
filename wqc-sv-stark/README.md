@@ -68,8 +68,14 @@ circuits ship behind bit 6 (see [Mid-circuit measurement](#mid-circuit-measureme
   8-core Mac): n = 20 proves one rounding step (2^19 rows) in 51 s and 8.7 GiB, and 2^22 rows
   in 203 s and 24.3 GiB (283 s and 29.7 GiB with 1024 shots), against 18.8 GiB at n = 16 and
   2^22 rows; the proof stays about 300 KB and verifies in 10–32 ms. A node therefore budgets
-  `leaf::effective_rows(n, rows)`, the rows plus 3 per basis state above 2^16, against what it
-  can prove; up to n = 16 that is the rows.
+  a unitary leaf as `leaf::effective_rows(n, rows)`, the rows plus 3 per basis state above
+  2^16, against what it can prove; up to n = 16 that is the rows.
+- A sampling leaf's Born tables cost memory at every n: on Linux (peak RSS, alike at every
+  security level) 4.9–6.0 KB per basis state, and up to 6.4 KB per row of the draw table,
+  which is `born::draw_rows(shots)` (about 2 per shot) padded to a power of two. At n = 16
+  and 2^17 rows a leaf takes 0.97 GiB unitary, 1.31 GiB with 64 shots and 2.64 GiB with 2^16
+  shots. A node budgets a leaf as `leaf::sampling_effective_rows(n, rows, shots)`:
+  `effective_rows` plus, with shots, 1.5 rows per basis state and per padded draw row.
 - At most `2^22` gate rows (`MAX_ROWS`): rounding steps × `2^(n−1)`, so 128 rounding steps at
   n = 16. `leaf::gate_rows(n, gates)` counts them without building the leaf (it is the work
   `W` a scheduler compares with what a node can prove); `build` rejects a circuit over the
@@ -398,7 +404,7 @@ and delegates everything verification uses to the leaf config's PCS. A test chec
 commitment against the leaf config's, and verifiers built either way accept the same proofs.
 At n = 16 the peak falls from about 0.94 KB to 0.37 KB per gate row (2^22 rows: 3.7 to 1.45
 GB); what remains is the framework's own copies of the preprocessed columns. The orchestrator
-reaches it through `wqc-stark-ffi` (`wqc_sv_leaf_rows`, `wqc_sv_max_rows`, `wqc_sv_leaf_qubits`, `wqc_sv_effective_rows`, `wqc_sv_leaf_new` /
+reaches it through `wqc-stark-ffi` (`wqc_sv_leaf_rows`, `wqc_sv_max_rows`, `wqc_sv_leaf_qubits`, `wqc_sv_effective_rows`, `wqc_sv_sampling_effective_rows`, `wqc_sv_leaf_new` /
 `wqc_sv_leaf_free`, `wqc_sv_verify_leaf`, `wqc_sv_verify_sampling_leaf`).
 
 ### A task's root

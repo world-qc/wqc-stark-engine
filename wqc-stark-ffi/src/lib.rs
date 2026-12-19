@@ -932,16 +932,28 @@ pub extern "C" fn wqc_sv_max_rows() -> i64 {
 }
 
 /// The gate rows a node budgets for a v2 leaf of `rows` gate rows on `qubit_count` qubits
-/// (`leaf::effective_rows`): `rows`, plus 3 per basis state above 2^16. A scheduler compares
-/// it, not `rows`, with a node's `sv_max_rows`. Saturates at `u64::MAX`.
+/// (`leaf::effective_rows`): `rows`, plus 3 per basis state above 2^16. It leaves out a
+/// sampling leaf's Born tables: a scheduler budgets a leaf with
+/// `wqc_sv_sampling_effective_rows`. Saturates at `u64::MAX`.
 #[no_mangle]
 pub extern "C" fn wqc_sv_effective_rows(qubit_count: u32, rows: u64) -> u64 {
     wqc_sv_stark::leaf::effective_rows(qubit_count as usize, rows as usize)
 }
 
+/// The gate rows a node budgets for a v2 leaf of `rows` gate rows on `qubit_count` qubits
+/// with `shots` shots, 0 for a unitary leaf (`leaf::sampling_effective_rows`): as
+/// `wqc_sv_effective_rows`, plus, for a sampling leaf, its Born tables (1.5 rows per basis
+/// state and per padded draw row). A scheduler compares it, not `rows`, with a node's
+/// `sv_max_rows`. Saturates at `u64::MAX`.
+#[no_mangle]
+pub extern "C" fn wqc_sv_sampling_effective_rows(qubit_count: u32, rows: u64, shots: u32) -> u64 {
+    wqc_sv_stark::leaf::sampling_effective_rows(qubit_count as usize, rows as usize, shots)
+}
+
 /// The qubits of the v2 leaf `circuit_json` on `qubit_count` qubits becomes, as
 /// `wqc_sv_leaf_rows` reads it: the register plus one ancilla per RESET that needs one. This,
-/// not `qubit_count`, is the `n` of `wqc_sv_effective_rows`.
+/// not `qubit_count`, is the `n` of `wqc_sv_sampling_effective_rows` (and of
+/// `wqc_sv_effective_rows`).
 ///
 /// Returns the qubit count, `-1` if the circuit has no v2 leaf (as for `wqc_sv_leaf_rows`), or
 /// `-99` on panic.
@@ -1710,6 +1722,11 @@ mod sv_tests {
         }
         assert_eq!(wqc_sv_max_rows(), 1 << 22);
         assert_eq!(wqc_sv_effective_rows(16, 1 << 22), 1 << 22);
+        assert_eq!(wqc_sv_sampling_effective_rows(16, 1 << 22, 0), 1 << 22);
+        assert_eq!(
+            wqc_sv_sampling_effective_rows(16, 1 << 17, 1 << 16),
+            (1 << 17) + 98_304 + 393_216
+        );
         assert_eq!(
             wqc_sv_effective_rows(20, 1 << 19),
             (1 << 19) + 3 * ((1 << 20) - (1 << 16))
