@@ -3006,6 +3006,58 @@ fn effective_rows_count_states_above_sixteen_qubits() {
     assert_eq!(effective_rows(64, 0), u64::MAX);
 }
 
+/// A sampling leaf also budgets its Born tables: 1.5 gate rows per basis state, and 1.5 per
+/// row of the draw table (`born::draw_rows`, padded to a power of two).
+#[test]
+fn sampling_effective_rows_count_the_born_tables() {
+    use crate::born::draw_rows;
+    use crate::leaf::sampling_effective_rows;
+    assert_eq!(draw_rows(64), 424);
+    assert_eq!(draw_rows(1 << 16), 136_284);
+    // A unitary leaf (0 shots) is effective_rows.
+    assert_eq!(sampling_effective_rows(16, 1 << 17, 0), 1 << 17);
+    assert_eq!(
+        sampling_effective_rows(17, 1 << 16, 0),
+        crate::leaf::effective_rows(17, 1 << 16)
+    );
+    // n = 16, 2^17 rows, 2^16 shots: states 2^16 · 3/2, draw table 2^18 · 3/2.
+    assert_eq!(
+        sampling_effective_rows(16, 1 << 17, 1 << 16),
+        (1 << 17) + 98_304 + 393_216
+    );
+    assert_eq!(sampling_effective_rows(64, 0, 1), u64::MAX);
+}
+
+/// Peak RSS of sampling leaves measured on Linux (4 cores, every security level within 1%),
+/// against a node's budget for them: 300 MB plus 4.6 KB per effective row, as wqc-core's
+/// `SV_BASE_BYTES` and `SV_BYTES_PER_ROW`. The budget stays above each peak but the first,
+/// which a unitary leaf of its rows also passes by 0.13 GiB (0.97 GiB against 0.84): the 20%
+/// a node keeps back covers that. A leaf of 2^17 rows and 2^16 shots took 2.64 GiB, past the
+/// 2.25 GiB of a testnet miner, whose 354,942 rows it now exceeds.
+#[test]
+fn sampling_effective_rows_cover_measured_peaks() {
+    use crate::leaf::sampling_effective_rows;
+    const GIB: f64 = (1u64 << 30) as f64;
+    let budget =
+        |n, rows, shots| (300e6 + 4600.0 * sampling_effective_rows(n, rows, shots) as f64) / GIB;
+    // (n, gate rows, shots, peak GiB)
+    for (n, rows, shots, peak) in [
+        (16, 1 << 17, 16_384, 1.474),
+        (16, 1 << 17, 65_536, 2.644),
+        (16, 327_680, 64, 2.075),
+        (18, 1 << 18, 64, 3.822),
+        (18, 1 << 18, 65_536, 4.482),
+        (12, 1 << 13, 64, 0.186),
+    ] {
+        assert!(
+            budget(n, rows, shots) > peak,
+            "n = {n}, {rows} rows, {shots} shots"
+        );
+    }
+    assert!(budget(16, 1 << 17, 64) > 1.313 - 0.13);
+    assert!(sampling_effective_rows(16, 1 << 17, 1 << 16) > 354_942);
+}
+
 /// A leaf over 16 qubits proves and verifies like any other: one rounding step on 17 qubits.
 #[test]
 fn a_leaf_on_seventeen_qubits() {
