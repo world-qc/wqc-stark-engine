@@ -1,0 +1,15 @@
+[package]
+name = "wqc-cproof"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Exact contraction proof of network trees (zk-STARK.md §6.8): integer merged leaves, residue contraction and sumcheck chains."
+
+[dependencies]
+blake3 = "1.8"
+libm = "0.2"
+matrixmultiply = "0.3"
+num-bigint = "0.4"
+num-traits = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
