@@ -1,8 +1,8 @@
 //! The contraction proof (zk-STARK.md §6.8) for the orchestrator: a proof tree's shape,
 //! a job's verification, and the recovery of `X` from every prime's residues.
 //!
-//! Each function writes JSON into `out_buf` and returns its length; the JSON carries
-//! `"error"` when the inputs are refused. `0` is a null required pointer, `-2` a buffer too
+//! Each function but [`wqc_cproof_prove_job`] writes JSON into `out_buf` and returns its
+//! length; the JSON carries `"error"` when the inputs are refused. `0` is a null required pointer, `-2` a buffer too
 //! small for the answer, and `-99` a panic.
 
 use std::ffi::c_char;
@@ -152,6 +152,72 @@ pub unsafe extern "C" fn wqc_cproof_verify_job(
     unwind_to_ffi_code(result)
 }
 
+/// Proves one job, as wqc-core does, and writes its B.8 bytes into `out_buf`: for tests
+/// and tools that need a job the orchestrator would accept. Returns the length, `-1` when
+/// the inputs are refused, `-2` when `out_cap` is too small, `0` on a null pointer, `-99` on
+/// a panic.
+///
+/// # Safety
+///
+/// As [`wqc_cproof_verify_job`].
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn wqc_cproof_prove_job(
+    qubits: u32,
+    circuit_json: *const c_char,
+    tree_json: *const c_char,
+    values: *const u8,
+    values_len: u32,
+    sub_task_id: *const c_char,
+    task_id: *const c_char,
+    slice_id: *const c_char,
+    m: u16,
+    j_first: u16,
+    j_count: u16,
+    out_buf: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    let result = catch_unwind(|| {
+        if circuit_json.is_null()
+            || tree_json.is_null()
+            || sub_task_id.is_null()
+            || task_id.is_null()
+            || slice_id.is_null()
+            || out_buf.is_null()
+            || (values.is_null() && values_len > 0)
+        {
+            return 0;
+        }
+        let values: &[u8] = if values_len == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(values, values_len as usize)
+        };
+        let id = JobId {
+            sub_task_id: cstr_or_empty(sub_task_id).as_bytes(),
+            task_id: cstr_or_empty(task_id).as_bytes(),
+            slice_id: cstr_or_empty(slice_id).as_bytes(),
+            m,
+            j_first,
+            j_count,
+        };
+        let Ok(bytes) = Setup::new(
+            qubits as usize,
+            cstr_or_empty(circuit_json),
+            cstr_or_empty(tree_json),
+        )
+        .and_then(|s| s.prove_job(values, &id)) else {
+            return -1;
+        };
+        if bytes.len() > out_cap as usize || bytes.len() > i32::MAX as usize {
+            return -2;
+        }
+        slice::from_raw_parts_mut(out_buf, bytes.len()).copy_from_slice(&bytes);
+        bytes.len() as i32
+    });
+    unwind_to_ffi_code(result)
+}
+
 /// `X` from every prime's residues, `{"residues": [[r_plus, r_minus], …]}` for primes
 /// `0..m` in order: `{"re": "<decimal>", "im": "<decimal>"}`. The amplitude is
 /// `(re + i·im) / 2^e`.
@@ -248,6 +314,31 @@ mod tests {
             j_count: 1,
         };
         let proof = setup.prove_job(&[], &id).unwrap();
+        let mut made = vec![0u8; proof.len()];
+        let (st0, tk0, sl0) = (
+            CString::new("st").unwrap(),
+            CString::new("tk").unwrap(),
+            CString::new("s0").unwrap(),
+        );
+        let n = unsafe {
+            wqc_cproof_prove_job(
+                Q as u32,
+                c.as_ptr(),
+                t.as_ptr(),
+                std::ptr::null(),
+                0,
+                st0.as_ptr(),
+                tk0.as_ptr(),
+                sl0.as_ptr(),
+                m,
+                1,
+                1,
+                made.as_mut_ptr(),
+                made.len() as u32,
+            )
+        };
+        assert_eq!(n as usize, proof.len());
+        assert_eq!(made, proof);
         let (st, tk, sl) = (
             CString::new("st").unwrap(),
             CString::new("tk").unwrap(),
