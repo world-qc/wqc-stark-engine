@@ -27,6 +27,8 @@ pub enum Error {
     Invalid(String),
     /// A proof that does not verify, or a dispatch the bounds refuse.
     Refused(String),
+    /// The prover's caller asked it to stop.
+    Stopped,
 }
 
 impl fmt::Display for Error {
@@ -34,6 +36,7 @@ impl fmt::Display for Error {
         match self {
             Error::Invalid(m) => write!(f, "invalid: {m}"),
             Error::Refused(m) => write!(f, "refused: {m}"),
+            Error::Stopped => write!(f, "stopped"),
         }
     }
 }
@@ -121,7 +124,19 @@ impl Setup {
 
     /// Proves a job for the slice whose sliced edges take `values`.
     pub fn prove_job(&self, values: &[u8], id: &JobId) -> Result<Vec<u8>, Error> {
-        proof::prove_job(&self.net, &self.plan, &self.tree_hash, values, id)
+        proof::prove_job(&self.net, &self.plan, &self.tree_hash, values, id, &|| {
+            false
+        })
+    }
+
+    /// [`Self::prove_job`], asking `stop` before each chain.
+    pub fn prove_job_until(
+        &self,
+        values: &[u8],
+        id: &JobId,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, Error> {
+        proof::prove_job(&self.net, &self.plan, &self.tree_hash, values, id, stop)
     }
 
     /// Verifies a job for the slice whose sliced edges take `values`.

@@ -139,13 +139,15 @@ fn push_x(out: &mut Vec<u8>, x: &X) {
     }
 }
 
-/// Proves a job: every chain of its primes, each under `+ι` then `−ι`, as B.8 bytes.
+/// Proves a job: every chain of its primes, each under `+ι` then `−ι`, as B.8 bytes. `stop`
+/// is asked before each chain; when it answers true the job ends with [`Error::Stopped`].
 pub fn prove_job(
     net: &Network,
     plan: &Plan,
     tree_hash: &[u8; 32],
     values: &[u8],
     id: &JobId,
+    stop: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, Error> {
     id.check()?;
     let leaves = plan.merged_leaves(net, values)?;
@@ -153,6 +155,9 @@ pub fn prove_job(
     for j in id.j_first..id.j_first + id.j_count {
         let f = Field::new(primes()[j as usize]);
         for map in 0u8..2 {
+            if stop() {
+                return Err(Error::Stopped);
+            }
             let sigma = if map == 0 { f.iota } else { f.p - f.iota };
             let res: Vec<Vec<f64>> = leaves
                 .iter()
