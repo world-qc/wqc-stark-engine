@@ -154,6 +154,11 @@ impl Plan {
         if edge_count.values().any(|&c| c != 2) {
             return Err(Error::Invalid("an edge does not join two leaves".into()));
         }
+        // The tree is over every leaf of the network: a dropped component closes on its own
+        // and would pass the checks above.
+        if let Some(e) = (0..net.wire_edges).find(|e| !edge_count.contains_key(e)) {
+            return Err(Error::Invalid(format!("wire edge {e} is not in the tree")));
+        }
         if let Some(e) = sliced.iter().find(|e| !edge_count.contains_key(e)) {
             return Err(Error::Invalid(format!(
                 "sliced edge {e} is not in the tree"

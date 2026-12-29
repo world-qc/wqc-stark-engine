@@ -377,6 +377,20 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_tree_that_drops_a_component() {
+        // Wire 5 has only its own H: a tree over wires 0 to 4 closes without it.
+        let circuit = CIRCUIT.replacen(r#"[4,2.0]}"#, r#"[4,2.0]},{"type":"H","params":5}"#, 1);
+        let gates = wire::parse_circuit(&circuit).unwrap();
+        assert_eq!(gates.len(), 19);
+        let net = net::Network::build(6, gates).unwrap();
+        let tree = wire::ProofTree::parse(&left_deep(&[])).unwrap();
+        assert!(matches!(
+            tree::Plan::with_k(&net, &tree, 4),
+            Err(Error::Invalid(m)) if m.contains("not in the tree")
+        ));
+    }
+
+    #[test]
     fn rejects_tampering() {
         let s = setup_k(5, CIRCUIT, &left_deep(&[]), 4);
         let m = s.shape().m.unwrap() as u16;
