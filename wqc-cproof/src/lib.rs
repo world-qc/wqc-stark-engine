@@ -27,6 +27,9 @@ pub enum Error {
     Invalid(String),
     /// A proof that does not verify, or a dispatch the bounds refuse.
     Refused(String),
+    /// The whole tree is one merged leaf: there is no join to prove, and the verifier builds the
+    /// value itself. Such a tree stays on the quorum (zk-STARK.md §6.8, Which trees).
+    NoJoin,
     /// The prover's caller asked it to stop.
     Stopped,
 }
@@ -36,6 +39,7 @@ impl fmt::Display for Error {
         match self {
             Error::Invalid(m) => write!(f, "invalid: {m}"),
             Error::Refused(m) => write!(f, "refused: {m}"),
+            Error::NoJoin => write!(f, "no join: the whole tree is one merged leaf"),
             Error::Stopped => write!(f, "stopped"),
         }
     }
@@ -374,6 +378,15 @@ mod tests {
             sum = (sum.0 + got.0, sum.1 + got.1);
         }
         assert!(close(sum, amp, 1e-5), "{sum:?} {amp:?}");
+    }
+
+    #[test]
+    fn a_tree_that_is_one_merged_leaf_has_no_join() {
+        // No tensor of a left-deep tree over 5 wires has more than 16 legs.
+        assert!(matches!(
+            Setup::new(5, CIRCUIT, &left_deep(&[])),
+            Err(Error::NoJoin)
+        ));
     }
 
     #[test]

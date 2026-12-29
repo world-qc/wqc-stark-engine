@@ -198,7 +198,7 @@ impl Plan {
             }
         }
         if ok[root] {
-            return Err(Error::Invalid("the whole tree is one merged leaf".into()));
+            return Err(Error::NoJoin);
         }
         // Merged leaves: the ok operands of joins above the cut, in node order, left first.
         let mut merged = Vec::new();
